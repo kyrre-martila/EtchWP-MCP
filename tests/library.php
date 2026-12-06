@@ -1,0 +1,81 @@
+<?php
+
+// phpcs:disable PSR1.Files.SideEffects
+
+declare(strict_types=1);
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+require '/var/www/html/wp-load.php';
+wp_set_current_user(1);
+function libraryCheck(bool $ok, string $message): void
+{
+    if (!$ok) {
+        throw new RuntimeException($message);
+    }
+    echo "PASS licensed library $message\n";
+}
+function libraryCall(string $kind, string $action, array $extra = []): mixed
+{
+    return wp_get_ability('etchwp-mcp/manage-library')->execute(['kind' => $kind, 'action' => $action, 'acknowledge_global_effect' => true] + $extra);
+}
+function libraryBlock(string $name, array $attrs, array $children = []): array
+{
+    return ['blockName' => $name, 'attrs' => $attrs, 'innerBlocks' => $children, 'innerHTML' => '', 'innerContent' => array_fill(0, count($children), null)];
+}
+$blocks = [libraryBlock('etch/element', ['tag' => 'header'], [libraryBlock('etch/text', ['content' => '{props.title}']), libraryBlock('etch/slot-placeholder', ['name' => 'content'])])];
+$properties = [['key' => 'title', 'name' => 'Title', 'type' => ['primitive' => 'string'], 'default' => 'Club header']];
+$dry = libraryCall('components', 'create', ['dry_run' => true, 'fields' => ['name' => 'Club header', 'key' => 'ClubHeader', 'blocks' => $blocks, 'properties' => $properties]]);
+libraryCheck(!is_wp_error($dry) && !$dry['changed'], 'Native component dry run validates without creating records');
+$created = libraryCall('components', 'create', ['fields' => ['name' => 'Club header', 'key' => 'ClubHeader', 'blocks' => $blocks, 'properties' => $properties]]);
+if (is_wp_error($created)) {
+    throw new RuntimeException($created->get_error_message());
+}
+libraryCheck($created['changed'], 'Component created through actual native route');
+$ref = $created['id'];
+$component = libraryBlock('etch/component', ['ref' => $ref, 'attributes' => ['title' => 'Sports club']], [libraryBlock('etch/slot-content', ['name' => 'content'], [libraryBlock('etch/text', ['content' => 'Slot content'])])]);
+$page = wp_get_ability('etchwp-mcp/manage-page')->execute(['action' => 'create', 'fields' => ['title' => 'Library page']]);
+$edit = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $page['revision'], 'operations' => [['op' => 'insert', 'block' => $component]]]);
+libraryCheck(!is_wp_error($edit), 'Existing page editor inserts native component instance with properties and slots');
+$html = do_blocks(get_post($page['id'])->post_content);
+libraryCheck(str_contains($html, 'Sports club') && str_contains($html, 'Slot content'), 'Native renderer resolves component properties and slots');
+$denied = libraryCall('components', 'delete', ['id' => $ref, 'expected_revision' => $created['revision']]);
+libraryCheck(is_wp_error($denied), 'Referenced component cannot be deleted');
+$cycle = libraryCall('components', 'update', ['id' => $ref, 'expected_revision' => $created['revision'], 'fields' => ['blocks' => [$component]]]);
+libraryCheck(is_wp_error($cycle), 'Component graph cycles are rejected');
+$copy = libraryCall('components', 'duplicate', ['id' => $ref, 'expected_revision' => $created['revision'], 'fields' => ['name' => 'Footer copy', 'key' => 'ClubFooter']]);
+libraryCheck(!is_wp_error($copy), 'Component duplicated with a distinct native key');
+$updated = libraryCall('components', 'update', ['id' => $copy['id'], 'expected_revision' => $copy['revision'], 'fields' => ['description' => 'Edited']]);
+libraryCheck(!is_wp_error($updated) && isset($updated['snapshot_id']), 'Component updates retain recovery state');
+$restored = libraryCall('components', 'restore', ['id' => $copy['id'], 'expected_revision' => $updated['revision'], 'snapshot_id' => $updated['snapshot_id']]);
+libraryCheck(!is_wp_error($restored), 'Component recovery uses its native route');
+$deleted = libraryCall('components', 'delete', ['id' => $copy['id'], 'expected_revision' => $restored['revision']]);
+libraryCheck(!is_wp_error($deleted) && get_post_status($copy['id']) === 'trash', 'Unused component deletion uses reversible native WordPress trash');
+$template = libraryCall('templates', 'create', ['fields' => ['name' => 'Club single', 'slug' => 'single-club', 'blocks' => [$component, libraryBlock('core/post-content', [])]]]);
+if (is_wp_error($template)) {
+    throw new RuntimeException($template->get_error_message());
+}
+libraryCheck(get_block_template(get_stylesheet() . '//single-club', 'wp_template') !== null, 'Core template resolver discovers the native saved hierarchy template');
+libraryCheck(has_term(get_stylesheet(), 'wp_theme', $template['id']), 'Native template is associated with the current theme');
+$assigned = libraryCall('templates', 'assign', ['id' => $template['id'], 'expected_revision' => $template['revision'], 'page_id' => $page['id'], 'expected_page_revision' => $edit['revision']]);
+libraryCheck(!is_wp_error($assigned) && get_post_meta($page['id'], '_wp_page_template', true) === 'single-club', 'Core template assignment uses page fingerprint and native slug');
+$denied = libraryCall('templates', 'delete', ['id' => $template['id'], 'expected_revision' => $template['revision']]);
+libraryCheck(is_wp_error($denied), 'Assigned templates are protected from deletion');
+$inspection = wp_get_ability('etchwp-mcp/inspect-library')->execute(['kind' => 'templates', 'id' => $template['id']]);
+libraryCheck(!is_wp_error($inspection) && isset($inspection['document']['blocks']), 'Native template inspection returns complete parsed blocks');
+$stale = libraryCall('components', 'update', ['id' => $ref, 'expected_revision' => str_repeat('0', 64), 'fields' => ['name' => 'Stale']]);
+libraryCheck(is_wp_error($stale) && $stale->get_error_code() === 'etchwp_mcp_revision_conflict', 'Stale library fingerprints reject writes');
+$unassign = libraryCall('templates', 'unassign', ['id' => $template['id'], 'expected_revision' => $template['revision'], 'page_id' => $page['id'], 'expected_page_revision' => $assigned['revision']]);
+libraryCheck(!is_wp_error($unassign) && get_post_meta($page['id'], '_wp_page_template', true) === 'default', 'Template assignment can return to native default selection');
+$templateCopy = libraryCall('templates', 'duplicate', ['id' => $template['id'], 'expected_revision' => $template['revision'], 'fields' => ['name' => 'Club archive', 'slug' => 'archive-club']]);
+if (is_wp_error($templateCopy)) {
+    throw new RuntimeException($templateCopy->get_error_code() . ': ' . $templateCopy->get_error_message() . ' ' . wp_json_encode($templateCopy->get_error_data()));
+}
+libraryCheck(!is_wp_error($templateCopy), 'Templates duplicate through native persistence and a distinct hierarchy slug');
+$deletedTemplate = libraryCall('templates', 'delete', ['id' => $templateCopy['id'], 'expected_revision' => $templateCopy['revision'], 'acknowledge_hierarchy_effect' => true]);
+libraryCheck(!is_wp_error($deletedTemplate), 'Unused native template deletion succeeds');
+$recreated = libraryCall('templates', 'restore', ['id' => $templateCopy['id'], 'expected_revision' => $deletedTemplate['revision']]);
+if (is_wp_error($recreated)) {
+    throw new RuntimeException($recreated->get_error_message());
+}
+libraryCheck(!is_wp_error($recreated) && $recreated['id'] === $templateCopy['id'], 'Native template untrash preserves the original ID and hierarchy slug');
+echo "Completed licensed library phase\n";

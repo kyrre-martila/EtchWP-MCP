@@ -1,0 +1,490 @@
+<?php
+
+declare(strict_types=1);
+
+namespace EtchWpMcp;
+
+use InvalidArgumentException;
+use WP_Error;
+use WP_REST_Request;
+
+/** Native component/template documents, with explicit global effects and recovery. */
+final class LibraryAbilities
+{
+    public static function register(): void
+    {
+        $properties = ['kind' => ['type' => 'string', 'enum' => ['components', 'templates']],
+            'id' => ['type' => 'integer', 'minimum' => 1], 'page' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10000],
+            'search' => ['type' => 'string', 'maxLength' => 200],
+            'mode' => ['type' => 'string', 'enum' => ['document', 'usage', 'raw']],
+            'action' => ['type' => 'string', 'enum' => ['create', 'update', 'edit', 'duplicate', 'delete', 'restore', 'assign', 'unassign']],
+            'expected_revision' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$'],
+            'fields' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string', 'maxLength' => 200], 'description' => ['type' => 'string', 'maxLength' => 2000],
+                'key' => ['type' => 'string', 'maxLength' => 100], 'slug' => ['type' => 'string', 'maxLength' => 200],
+                'blocks' => ['type' => 'array', 'items' => ['type' => 'object'], 'maxItems' => 2000],
+                'properties' => ['type' => 'array', 'maxItems' => 100, 'items' => ['type' => 'object']]], 'additionalProperties' => false],
+            'operations' => ['type' => 'array', 'maxItems' => 100, 'items' => ['type' => 'object']],
+            'dry_run' => ['type' => 'boolean'], 'acknowledge_hierarchy_effect' => ['type' => 'boolean'], 'acknowledge_global_effect' => ['type' => 'boolean'],
+            'snapshot_id' => ['type' => 'string', 'maxLength' => 64], 'page_id' => ['type' => 'integer', 'minimum' => 1],
+            'expected_page_revision' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$']];
+        foreach (['inspect-library', 'manage-library'] as $name) {
+            $read = $name === 'inspect-library';
+            $allowed = $read ? array_intersect_key($properties, array_flip(['kind', 'id', 'page', 'search', 'mode', 'expected_revision'])) : $properties;
+            wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
+                'description' => $read ? 'Inspect authorized native component/template records, complete paginated raw JSON, revisions and usage without importing theme templates.' : 'Manage native components/templates and page assignments. Deletion uses WordPress trash; restore preserves IDs until trash is emptied. Required revision/global acknowledgement; hierarchy deletion/slug changes also need acknowledge_hierarchy_effect after inspecting effects. Dry-run and bounded snapshots; see guide.',
+                'input_schema' => ['type' => 'object', 'properties' => $allowed, 'required' => $read ? ['kind'] : ['kind', 'action'], 'additionalProperties' => false],
+                'output_schema' => ['type' => 'object'], 'permission_callback' => [self::class, $read ? 'canRead' : 'canWrite'],
+                'execute_callback' => [self::class, $read ? 'inspect' : 'manage'],
+                'meta' => ['public' => false, 'mcp' => ['public' => true, 'type' => 'tool'], 'annotations' => ['readonly' => $read, 'destructive' => !$read, 'idempotent' => $read]]]);
+        }
+    }
+
+    public static function canRead(): bool
+    {
+        return ReadAbilities::canRead();
+    }
+
+    public static function canWrite(): bool
+    {
+        return StyleAbilities::canWrite() && current_user_can('edit_theme_options');
+    }
+
+    private static function post(string $kind, int $id): \WP_Post
+    {
+        clean_post_cache($id);
+        $post = get_post($id);
+        if (
+            !$post || $post->post_type !== ($kind === 'components' ? 'wp_block' : 'wp_template') || !current_user_can('edit_post', $id) || !current_user_can('read_post', $id) ||
+            ($kind === 'components' && !get_post_meta($id, 'etch_component_html_key', true))
+        ) {
+            throw new InvalidArgumentException('Native library record is missing or unauthorized.');
+        }
+        if ($kind === 'templates' && !has_term(get_stylesheet(), 'wp_theme', $id)) {
+            throw new InvalidArgumentException('Template belongs to another theme.');
+        }
+        return $post;
+    }
+
+    private static function data(string $kind, \WP_Post $post): array
+    {
+        return ['id' => $post->ID, 'name' => $post->post_title, 'slug' => $post->post_name, 'description' => $post->post_excerpt, 'status' => $post->post_status,
+            'blocks' => parse_blocks($post->post_content), 'properties' => $kind === 'components' ? (get_post_meta($post->ID, 'etch_component_properties', true) ?: []) : [],
+            'key' => $kind === 'components' ? get_post_meta($post->ID, 'etch_component_html_key', true) : '',
+            'theme' => $kind === 'templates' ? wp_get_object_terms($post->ID, 'wp_theme', ['fields' => 'names']) : []];
+    }
+
+    public static function revision(string $kind, int $id): string
+    {
+        return hash('sha256', wp_json_encode(self::data($kind, self::post($kind, $id))));
+    }
+
+    public static function inspect(mixed $input): array|WP_Error
+    {
+        $input = (array) $input;
+        try {
+            if (!self::canRead()) {
+                throw new InvalidArgumentException('Library read denied.');
+            }
+            if (($input['mode'] ?? '') === 'usage' && !self::canWrite()) {
+                throw new InvalidArgumentException('Cross-content library usage requires native global permissions.');
+            }
+            $kind = $input['kind'];
+            $page = $input['page'] ?? 1;
+            if (!isset($input['id'])) {
+                $query = new \WP_Query(['post_type' => $kind === 'components' ? 'wp_block' : 'wp_template', 'post_status' => ['publish', 'draft', 'private', 'trash'],
+                    'posts_per_page' => 20, 'paged' => $page, 's' => $input['search'] ?? '', 'orderby' => 'ID', 'order' => 'ASC']);
+                $items = [];
+                foreach ($query->posts as $post) {
+                    try {
+                        self::post($kind, $post->ID);
+                        $items[] = ['id' => $post->ID, 'name' => $post->post_title, 'slug' => $post->post_name, 'status' => $post->post_status, 'revision' => self::revision($kind, $post->ID)];
+                    } catch (InvalidArgumentException $error) {
+                        continue;
+                    }
+                }
+                return ['items' => $items, 'page' => $page, 'has_more' => $query->max_num_pages > $page,
+                    'selection' => 'Current-theme database templates follow WordPress slug hierarchy (single, single-{post_type}, archive, archive-{post_type}, page, index); no invented condition fields or theme import on read.'];
+            }
+            $post = self::post($kind, $input['id']);
+            $data = self::data($kind, $post);
+            $revision = self::revision($kind, $post->ID);
+            if (isset($input['expected_revision']) && !hash_equals($revision, $input['expected_revision'])) {
+                return self::conflict($revision);
+            }
+            $snapshots = get_option('etchwp_mcp_library_recovery', []);
+            $recovery = [];
+            foreach ($snapshots as $id => $snapshot) {
+                if ($snapshot['kind'] === $kind && $snapshot['id'] === $post->ID) {
+                    $recovery[] = ['snapshot_id' => $id, 'created_gmt' => $snapshot['created_gmt']];
+                }
+            }
+            if (($input['mode'] ?? '') === 'usage') {
+                return ['id' => $post->ID, 'revision' => $revision, 'items' => self::usage($kind, $post->ID), 'snapshots' => $recovery];
+            }
+            $bytes = wp_json_encode($data);
+            if (($input['mode'] ?? '') === 'raw' || strlen($bytes) > 131072) {
+                return ['id' => $post->ID, 'revision' => $revision, 'encoding' => 'base64', 'content' => base64_encode(substr($bytes, ($page - 1) * 32768, 32768)),
+                    'has_more' => strlen($bytes) > $page * 32768, 'sha256' => hash('sha256', $bytes), 'snapshots' => $recovery];
+            }
+            return ['document' => $data, 'revision' => $revision, 'snapshots' => $recovery];
+        } catch (InvalidArgumentException | \TypeError $error) {
+            return new WP_Error('etchwp_mcp_library_read', $error->getMessage());
+        }
+    }
+
+    public static function usage(string $kind, int $id): array
+    {
+        global $wpdb;
+        $target = get_post($id);
+        $found = [];
+        if ($kind === 'templates') {
+            $ids = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE m.meta_key='_wp_page_template' AND BINARY m.meta_value=BINARY %s AND p.post_type NOT IN ('revision','attachment') LIMIT 10001", $target->post_name));
+            if ($wpdb->last_error || count($ids) > 10000) {
+                throw new InvalidArgumentException('Template reference query failed or exceeds 10000 records.');
+            }
+            foreach ($ids as $postId) {
+                $found[] = ['post_id' => (int) $postId, 'certainty' => 'confirmed', 'reference' => 'explicit-template-assignment'];
+            }
+            $effect = self::hierarchyEffect($target->post_name);
+            if ($effect !== null) {
+                $found[] = $effect;
+            }
+            return $found;
+        }
+        $offset = 0;
+        $bytes = 0;
+        $scanned = 0;
+        do {
+            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID, post_content FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $offset));
+            if ($wpdb->last_error) {
+                throw new InvalidArgumentException('Reference query failed.');
+            }
+            foreach ($posts as $post) {
+                $offset = (int) $post->ID;
+                $bytes += strlen($post->post_content);
+                if ($bytes > 16777216 || ++$scanned > 10000) {
+                    throw new InvalidArgumentException('Reference scan exceeds 16 MiB.');
+                }
+                if ((int) $post->ID === $id) {
+                    continue;
+                }
+                $refs = [];
+                self::references(parse_blocks($post->post_content), $refs);
+                if (in_array($id, $refs, true)) {
+                    $found[] = ['post_id' => (int) $post->ID, 'certainty' => 'confirmed', 'reference' => $kind === 'components' ? 'component-instance' : 'explicit-template-assignment'];
+                }
+            }
+        } while (count($posts) === 100);
+        return $found;
+    }
+
+    private static function hierarchyEffect(string $slug): ?array
+    {
+        if (!preg_match('/\A(?:index|front-page|home|singular|single(?:-.+)?|page(?:-.+)?|archive(?:-.+)?|author(?:-.+)?|date|search|404|attachment(?:-.+)?|taxonomy(?:-.+)?|category(?:-.+)?|tag(?:-.+)?)\z/', $slug)) {
+            return null;
+        }
+        $source = DynamicPolicy::sourceType($slug);
+        if (str_starts_with($slug, 'archive-') && post_type_exists(substr($slug, 8))) {
+            $source = substr($slug, 8);
+        }
+        $query = new \WP_Query(['post_type' => $source ?: array_values(get_post_types(['public' => true])), 'post_status' => 'publish', 'posts_per_page' => 20, 'orderby' => 'ID', 'order' => 'ASC']);
+        $sample = [];
+        foreach ($query->posts as $post) {
+            if (current_user_can('read_post', $post->ID)) {
+                $sample[] = $post->ID;
+            }
+        }
+        return ['certainty' => 'potential', 'reference' => 'wordpress-template-hierarchy', 'slug' => $slug,
+            'source_post_type' => $source ?: null, 'potential_content_count' => (int) $query->found_posts, 'sample_post_ids' => $sample,
+            'note' => 'Potential global selection, including future content. More-specific templates, theme files, query context and filters can take precedence; this is not a confirmed assignment.'];
+    }
+
+    private static function references(array $blocks, array &$refs, int $depth = 0): void
+    {
+        if ($depth > 32) {
+            throw new InvalidArgumentException('Reference nesting exceeds budget.');
+        }
+        foreach ($blocks as $block) {
+            if (in_array($block['blockName'] ?? '', ['etch/component', 'core/block'], true)) {
+                $refs[] = $block['attrs']['ref'] ?? 0;
+            }
+            self::references($block['innerBlocks'] ?? [], $refs, $depth + 1);
+        }
+    }
+
+    public static function manage(mixed $input): array|WP_Error
+    {
+        return MutationGuard::run('LibraryAbilities:manage', static fn() => self::manageLocked($input));
+    }
+
+    private static function manageLocked(mixed $input): array|WP_Error
+    {
+        $input = (array) $input;
+        $dispatched = false;
+        $snapshotId = null;
+        try {
+            if (!self::canWrite() || empty($input['acknowledge_global_effect'])) {
+                throw new InvalidArgumentException('Library mutations require native global permissions and acknowledge_global_effect:true. Native definitions are published and can affect existing visitors.');
+            }
+            if (strlen(wp_json_encode($input)) > 1048576) {
+                throw new InvalidArgumentException('Library request exceeds 1 MiB.');
+            }
+            $kind = $input['kind'];
+            $action = $input['action'];
+            $recreate = $action === 'restore' && !get_post($input['id'] ?? 0);
+            $recreateFields = null;
+            if ($recreate) {
+                $backup = get_option('etchwp_mcp_library_recovery', [])[$input['snapshot_id'] ?? ''] ?? null;
+                if (!$backup || $backup['kind'] !== $kind || $backup['id'] !== ($input['id'] ?? 0) || !hash_equals(hash('sha256', wp_json_encode($backup['data'])), $input['expected_revision'] ?? '')) {
+                    throw new InvalidArgumentException('Deleted-record recovery requires its matching backup and original fingerprint.');
+                }
+                $recreateFields = array_intersect_key($backup['data'], array_flip($kind === 'components' ? ['name', 'description', 'key', 'blocks', 'properties'] : ['name', 'slug', 'blocks']));
+                $action = 'create';
+            }
+            $post = $action === 'create' ? null : self::post($kind, $input['id'] ?? 0);
+            if ($post && !hash_equals(self::revision($kind, $post->ID), $input['expected_revision'] ?? '')) {
+                return self::conflict(self::revision($kind, $post->ID));
+            }
+            $before = $post ? self::data($kind, $post) : null;
+            $untrash = $post && $post->post_status === 'trash' && $action === 'restore';
+            if ($post && $post->post_status === 'trash' && !$untrash) {
+                throw new InvalidArgumentException('Restore the trashed definition before editing or assigning it.');
+            }
+            if ($action === 'delete' && (!defined('EMPTY_TRASH_DAYS') || !EMPTY_TRASH_DAYS)) {
+                throw new InvalidArgumentException('WordPress trash is disabled; irreversible native deletion is refused.');
+            }
+            if ($before && strlen(wp_json_encode($before)) > 1048576) {
+                throw new InvalidArgumentException('Library recovery budget is 1 MiB per record; raw inspection remains available.');
+            }
+            if (in_array($action, ['assign', 'unassign'], true)) {
+                return self::assign($input, $post);
+            }
+            $fields = $recreateFields ?? ($input['fields'] ?? []);
+            if (($action === 'delete' || $untrash) && $fields) {
+                throw new InvalidArgumentException('Trash/restore does not accept field edits; edit the restored definition separately.');
+            }
+            $restoreStatus = $untrash ? get_post_meta($post->ID, '_wp_trash_meta_status', true) : null;
+            if ($untrash && !in_array($restoreStatus, ['publish', 'draft', 'private', 'pending', 'future'], true)) {
+                throw new InvalidArgumentException('The native pre-trash status cannot be verified; restore refused.');
+            }
+            $restoreSlug = $untrash ? (metadata_exists('post', $post->ID, '_wp_desired_post_slug') ? (string) get_post_meta($post->ID, '_wp_desired_post_slug', true) : $post->post_name) : null;
+            if ($action === 'restore' && !$untrash) {
+                $snapshot = get_option('etchwp_mcp_library_recovery', [])[$input['snapshot_id'] ?? ''] ?? null;
+                if (!$snapshot || $snapshot['kind'] !== $kind || $snapshot['id'] !== $post->ID) {
+                    throw new InvalidArgumentException('Snapshot does not belong to this record.');
+                }
+                $fields = array_intersect_key($snapshot['data'], array_flip(['name', 'description', 'blocks', 'properties', 'key', 'slug']));
+                if ($kind === 'templates') {
+                    unset($fields['properties'], $fields['key'], $fields['description']);
+                } else {
+                    unset($fields['slug']);
+                }
+            }
+            if ($action === 'duplicate') {
+                $fields = array_replace(array_intersect_key($before, array_flip($kind === 'components' ? ['name', 'description', 'blocks', 'properties'] : ['name', 'slug', 'blocks'])), $fields);
+                if ($kind === 'components' && !isset($fields['key'])) {
+                    throw new InvalidArgumentException('A duplicate component requires a unique native key.');
+                }
+                if ($kind === 'templates' && ($fields['slug'] ?? '') === $post->post_name) {
+                    throw new InvalidArgumentException('A duplicate template requires a distinct slug.');
+                }
+            }
+            if (array_diff(array_keys($fields), $kind === 'components' ? ['name', 'description', 'key', 'blocks', 'properties'] : ['name', 'slug', 'blocks'])) {
+                throw new InvalidArgumentException('Fields are not supported by this native record kind.');
+            }
+            foreach (['name', 'description', 'slug'] as $plain) {
+                if (isset($fields[$plain]) && (!is_string($fields[$plain]) || sanitize_text_field($fields[$plain]) !== $fields[$plain])) {
+                    throw new InvalidArgumentException('Native names/descriptions/slugs require plain text.');
+                }
+            }
+            if (isset($fields['key']) || $untrash && $kind === 'components') {
+                $collisions = get_posts(['post_type' => 'wp_block', 'post_status' => ['publish', 'draft', 'private', 'pending', 'future', 'trash'], 'meta_key' => 'etch_component_html_key', 'meta_value' => $fields['key'] ?? $before['key'], 'post__not_in' => $action === 'duplicate' ? [] : [$post->ID ?? 0], 'numberposts' => 1]);
+                if ($collisions) {
+                    throw new InvalidArgumentException('Component key already exists.');
+                }
+            }
+            if (isset($fields['slug']) && ($fields['slug'] === '' || sanitize_key($fields['slug']) !== $fields['slug'])) {
+                throw new InvalidArgumentException('Template slugs must already match native sanitized slug syntax.');
+            }
+            if ($untrash && wp_unique_post_slug($restoreSlug, $post->ID, $restoreStatus, $post->post_type, $post->post_parent) !== $restoreSlug) {
+                throw new InvalidArgumentException('The original native slug is now occupied; reconcile the collision before restoring.');
+            }
+            $blocks = $fields['blocks'] ?? ($before['blocks'] ?? []);
+            if ($action === 'edit') {
+                $editor = new BlockEditor($post->post_content);
+                $editor->apply($input['operations'] ?? []);
+                $blocks = parse_blocks($editor->content());
+                $fields['blocks'] = $blocks;
+            } elseif (isset($fields['blocks']) && !($action === 'duplicate' && !isset($input['fields']['blocks'])) && $action !== 'restore' && !$recreate) {
+                $editor = new BlockEditor('');
+                $editor->apply([['op' => 'replace', 'blocks' => $blocks]]);
+            }
+            new BlockEditor(serialize_blocks($blocks));
+            if (!current_user_can('unfiltered_html') && wp_kses_post(serialize_blocks($blocks)) !== serialize_blocks($blocks)) {
+                throw new InvalidArgumentException('Native HTML filtering would change this library content; save refused.');
+            }
+            if ($action !== 'delete') {
+                DynamicPolicy::document($blocks, $kind === 'templates' ? DynamicPolicy::sourceType($fields['slug'] ?? $restoreSlug ?? $post->post_name ?? '') : '');
+                if ($kind === 'components') {
+                    DynamicPolicy::propertyValues($fields['properties'] ?? ($before['properties'] ?? []), [], '');
+                }
+                if ($kind === 'templates' && $post) {
+                    foreach (self::usage($kind, $post->ID) as $use) {
+                        if (($use['certainty'] ?? '') === 'confirmed') {
+                            $consumer = get_post($use['post_id']);
+                            DynamicPolicy::document($blocks, in_array($consumer->post_type, ['wp_block', 'wp_template', 'wp_template_part'], true) ? '' : $consumer->post_type);
+                        }
+                    }
+                }
+                NativeBlocks::graph($blocks, $action === 'duplicate' ? 0 : ($post->ID ?? 0));
+            }
+            if (isset($fields['properties'])) {
+                NativeBlocks::properties($fields['properties']);
+            }
+            if (isset($fields['key']) && !preg_match('/\A[A-Z][a-zA-Z0-9]*\z/', $fields['key'])) {
+                throw new InvalidArgumentException('Native component keys start with a capital letter and contain only letters/digits.');
+            }
+            if ($kind === 'components' && ($action === 'create' || $action === 'duplicate') && !isset($fields['key'])) {
+                throw new InvalidArgumentException('Creating a component requires a key.');
+            }
+            $effects = [];
+            $protectReferences = $post && $action !== 'duplicate' && ((isset($fields['key']) && $fields['key'] !== $before['key']) || $action === 'delete' || isset($fields['properties']) && $fields['properties'] !== $before['properties'] || isset($fields['slug']) && $fields['slug'] !== $before['slug']);
+            if ($protectReferences) {
+                $effects = self::usage($kind, $post->ID);
+                if ($kind === 'templates' && isset($fields['slug']) && $fields['slug'] !== $before['slug']) {
+                    $newEffect = self::hierarchyEffect($fields['slug']);
+                    if ($newEffect !== null) {
+                        $effects[] = $newEffect;
+                    }
+                }
+                $confirmed = array_values(array_filter($effects, static fn($use): bool => $use['certainty'] === 'confirmed'));
+                if ($confirmed) {
+                    return new WP_Error('etchwp_mcp_library_referenced', 'Confirmed consumers must be migrated before deletion/key/property/slug changes.', ['references' => $confirmed, 'effects' => $effects]);
+                }
+                if ($effects && empty($input['acknowledge_hierarchy_effect']) && empty($input['dry_run'])) {
+                    return new WP_Error('etchwp_mcp_template_hierarchy_effect', 'Inspect potential hierarchy consumers and set acknowledge_hierarchy_effect:true to proceed.', ['effects' => $effects]);
+                }
+            }
+            if (($action === 'delete' || $untrash) && !current_user_can('delete_post', $post->ID)) {
+                throw new InvalidArgumentException('Native object deletion denied.');
+            }
+            $method = $action === 'delete' ? 'DELETE' : (($action === 'create' || $action === 'duplicate') ? 'POST' : 'PUT');
+            $route = '/etch-api/' . $kind . ($method === 'POST' ? '' : '/' . $post->ID);
+            $request = new WP_REST_Request($method, $route);
+            $request->set_url_params(['id' => (string) ($post->ID ?? 0)]);
+            $payload = $kind === 'components' ? $fields : ['post_title' => $fields['name'] ?? ($post->post_title ?? 'New template')];
+            if ($kind === 'templates') {
+                if (isset($fields['blocks'])) {
+                    $payload['post_content'] = wp_slash(serialize_blocks($blocks));
+                }
+                if (isset($fields['slug'])) {
+                    $payload['post_name'] = $fields['slug'];
+                }
+            }
+            $request->set_header('Content-Type', 'application/json');
+            $request->set_body(wp_json_encode($payload));
+            if ($error = EtchGateway::permission($request)) {
+                return $error;
+            }
+            if (!empty($input['dry_run'])) {
+                return ['dry_run' => true, 'changed' => false, 'summary' => $action, 'revision' => $post ? self::revision($kind, $post->ID) : null, 'effects' => $effects, 'requires_hierarchy_acknowledgement' => (bool) $effects && empty($input['acknowledge_hierarchy_effect'])];
+            }
+            if ($post && !hash_equals(self::revision($kind, $post->ID), $input['expected_revision'])) {
+                return self::conflict(self::revision($kind, $post->ID));
+            }
+            $snapshotId = null;
+            if ($before) {
+                $snapshots = get_option('etchwp_mcp_library_recovery', []);
+                $snapshotId = 'library-' . bin2hex(random_bytes(8));
+                $snapshots[$snapshotId] = ['kind' => $kind, 'id' => $post->ID, 'created_gmt' => gmdate('c'), 'data' => $before];
+                if (!update_option('etchwp_mcp_library_recovery', array_slice($snapshots, -10, null, true), false)) {
+                    throw new InvalidArgumentException('Recovery backup failed; native write was not dispatched.');
+                }
+            }
+            if ($protectReferences) {
+                $late = array_values(array_filter(self::usage($kind, $post->ID), static fn($use): bool => $use['certainty'] === 'confirmed'));
+                if ($late) {
+                    return new WP_Error('etchwp_mcp_library_referenced', 'Confirmed references appeared or remain before persistence; migrate consumers first.', ['references' => $late, 'snapshot_id' => $snapshotId, 'save_dispatched' => false]);
+                }
+            }
+            MutationGuard::check();
+            $dispatched = true;
+            if ($action === 'delete') {
+                $saved = wp_trash_post($post->ID);
+                $response = $saved && get_post_status($post->ID) === 'trash' ? new \WP_REST_Response(['id' => $post->ID]) : new WP_Error('etchwp_mcp_trash_failed', 'Native WordPress trash failed.');
+            } elseif ($untrash) {
+                // Restore the verified native status; never publish a previously draft definition.
+                $publish = static fn($status, $id): string => $id === $post->ID ? $restoreStatus : $status;
+                add_filter('wp_untrash_post_status', $publish, 10, 2);
+                try {
+                    $saved = wp_untrash_post($post->ID);
+                } finally {
+                    remove_filter('wp_untrash_post_status', $publish, 10);
+                }
+                $response = $saved && get_post_status($post->ID) === $restoreStatus ? new \WP_REST_Response(['id' => $post->ID]) : new WP_Error('etchwp_mcp_untrash_failed', 'Native WordPress restore failed.');
+            } else {
+                MutationGuard::check();
+                $response = rest_do_request($request);
+            }
+            if (is_wp_error($response) || $response->is_error()) {
+                return new WP_Error('etchwp_mcp_library_save', 'Native save failed; inspect before retrying. A partial write may have occurred.', ['snapshot_id' => $snapshotId]);
+            }
+            $data = $response->get_data();
+            $id = $method === 'POST' ? ($data['id'] ?? 0) : $post->ID;
+            if ($action !== 'delete') {
+                if ($untrash && $restoreSlug !== '' && get_post_field('post_name', $id) !== $restoreSlug) {
+                    return new WP_Error('etchwp_mcp_library_transformed', 'Native restore changed the original slug, possibly due to a collision. A restore occurred; inspect and reconcile hierarchy/assignments.', ['id' => $id, 'snapshot_id' => $snapshotId, 'current_revision' => self::revision($kind, $id)]);
+                }
+                $actual = self::data($kind, self::post($kind, $id));
+                foreach ($fields as $field => $expected) {
+                    if ($field === 'blocks') {
+                        $expected = parse_blocks(serialize_blocks($expected));
+                    }
+                    if (($actual[$field] ?? null) !== $expected) {
+                        return new WP_Error('etchwp_mcp_library_transformed', 'Native save transformed authored data; a write occurred. Inspect before retrying.', ['snapshot_id' => $snapshotId, 'id' => $id]);
+                    }
+                }
+            }
+            return ['id' => $id, 'changed' => true, 'summary' => $action, 'snapshot_id' => $snapshotId, 'revision' => self::revision($kind, $id), 'effects' => $effects, 'deletion' => $action === 'delete' ? 'native-wordpress-trash' : null, 'status' => get_post_status($id), 'slug' => get_post_field('post_name', $id),
+                'native_slug_normalized' => $untrash && $restoreSlug === '' && get_post_field('post_name', $id) !== '',
+                'concurrency' => 'Optimistic; no atomicity or cross-hook rollback. Trash/restore preserves IDs. After external permanent deletion, snapshot recreation uses a new ID and requires consumer reconciliation.'];
+        } catch (\Throwable $error) {
+            return new WP_Error('etchwp_mcp_invalid_library_change', $dispatched ? 'Native library save failed after dispatch; inspect before retrying. A partial write may have occurred.' : ($error instanceof InvalidArgumentException ? $error->getMessage() : 'Native library validation failed.'), ['snapshot_id' => $snapshotId, 'save_dispatched' => $dispatched]);
+        } finally {
+            if ($dispatched && class_exists(\Etch\Blocks\Global\CachedPattern::class)) {
+                \Etch\Blocks\Global\CachedPattern::clear_cache();
+            }
+        }
+    }
+
+    private static function assign(array $input, \WP_Post $template): array|WP_Error
+    {
+        if ($input['kind'] !== 'templates' || !PageAbilities::canEdit(['id' => $input['page_id'] ?? 0])) {
+            throw new InvalidArgumentException('Template assignment requires an authorized page and a native template.');
+        }
+        clean_post_cache($input['page_id']);
+        $page = get_post($input['page_id']);
+        if (!hash_equals(PageAbilities::fingerprint($page), $input['expected_page_revision'] ?? '')) {
+            return self::conflict(PageAbilities::fingerprint($page));
+        }
+        if ($input['action'] === 'assign') {
+            DynamicPolicy::document(parse_blocks($template->post_content), $page->post_type);
+        }
+        $previous = get_post_meta($page->ID, '_wp_page_template', true);
+        $slug = $input['action'] === 'unassign' ? 'default' : $template->post_name;
+        if (empty($input['dry_run'])) {
+            MutationGuard::check();
+            update_post_meta($page->ID, '_wp_page_template', $slug);
+            clean_post_cache($page->ID);
+            if (get_post_meta($page->ID, '_wp_page_template', true) !== $slug) {
+                return new WP_Error('etchwp_mcp_assignment_failed', 'Native page template metadata did not persist; inspect before retrying.');
+            }
+        }
+        return ['id' => $page->ID, 'changed' => empty($input['dry_run']), 'template' => $slug, 'previous_template' => $previous, 'revision' => PageAbilities::fingerprint(get_post($page->ID))];
+    }
+
+    private static function conflict(string $revision): WP_Error
+    {
+        return new WP_Error('etchwp_mcp_revision_conflict', 'Library/page changed; inspect and rebase.', ['status' => 409, 'current_revision' => $revision]);
+    }
+}

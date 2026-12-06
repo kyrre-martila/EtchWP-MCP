@@ -1,0 +1,142 @@
+<?php
+
+// phpcs:disable PSR1.Files.SideEffects
+
+declare(strict_types=1);
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+require '/var/www/html/wp-load.php';
+wp_set_current_user(1);
+function coreCheck(bool $ok, string $description): void
+{
+    if (!$ok) {
+        throw new RuntimeException($description);
+    }
+    echo 'PASS native core blocks ' . $description . PHP_EOL;
+}
+function coreContentCall(array $input): array
+{
+    $result = wp_get_ability('etchwp-mcp/manage-content')->execute($input);
+    if (is_wp_error($result)) {
+        throw new RuntimeException($result->get_error_message() . ' ' . wp_json_encode($result->get_error_data()));
+    }
+    return $result;
+}
+$corePreservation = "Before freeform\n<!-- wp:vendor/opaque {\"unknown\":true} -->Unchanged opaque HTML<!-- /wp:vendor/opaque -->After freeform\n";
+$corePreservationEditor = new \EtchWpMcp\BlockEditor($corePreservation);
+$corePreservationEditor->apply([['op' => 'insert', 'block' => parse_blocks('<!-- wp:paragraph --><p>Added presentation content</p><!-- /wp:paragraph -->')[0]]]);
+coreCheck(str_starts_with($corePreservationEditor->content(), $corePreservation), 'Core presentation validation preserves freeform null-name nodes and unknown native blocks');
+$coreCatalogue = wp_get_ability('etchwp-mcp/inspect-content')->execute(['mode' => 'block-types']);
+coreCheck(!is_wp_error($coreCatalogue) && count($coreCatalogue['items']) === 24 && isset($coreCatalogue['items'][0]['attributes']), 'Existing content ability discovers native schemas for 24 core presentation blocks');
+$coreCases = [
+    'paragraph' => '<p>Club news</p>',
+    'heading' => '<h2 class="wp-block-heading">Club heading</h2>',
+    'list' => '<ul class="wp-block-list"><!-- wp:list-item --><li>Team one</li><!-- /wp:list-item --></ul>',
+    'list-item' => '<li>Team one</li>',
+    'quote' => '<blockquote class="wp-block-quote"><!-- wp:paragraph --><p>Club quote</p><!-- /wp:paragraph --></blockquote>',
+    'pullquote' => '<figure class="wp-block-pullquote"><blockquote><p>Club pullquote</p><cite>Coach</cite></blockquote></figure>',
+    'preformatted' => '<pre class="wp-block-preformatted">Club preformatted</pre>',
+    'code' => '<pre class="wp-block-code"><code>const team = {"score": 3};</code></pre>',
+    'verse' => '<pre class="wp-block-verse">Club verse</pre>',
+    'spacer' => '<div style="height:20px" aria-hidden="true" class="wp-block-spacer"></div>',
+    'separator' => '<hr class="wp-block-separator has-alpha-channel-opacity"/>',
+    'group' => '<div class="wp-block-group"><!-- wp:paragraph --><p>Grouped news</p><!-- /wp:paragraph --></div>',
+    'columns' => '<div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Club column</p><!-- /wp:paragraph --></div><!-- /wp:column --></div>',
+    'column' => '<div class="wp-block-column"><!-- wp:paragraph --><p>Club column</p><!-- /wp:paragraph --></div>',
+    'buttons' => '<div class="wp-block-buttons"><!-- wp:button --><div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://example.com/club">Join club</a></div><!-- /wp:button --></div>',
+    'button' => '<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://example.com/club">Join club</a></div>',
+    'details' => '<details class="wp-block-details"><summary>Club details</summary><!-- wp:paragraph --><p>Club details body</p><!-- /wp:paragraph --></details>',
+    'table' => '<figure class="wp-block-table"><table><tbody><tr><td>Team</td><td>Score</td></tr></tbody></table></figure>',
+    'audio' => '<figure class="wp-block-audio"><audio controls src="https://example.com/club.mp3"></audio></figure>',
+    'video' => '<figure class="wp-block-video"><video controls src="https://example.com/club.mp4"></video></figure>',
+];
+$corePixel = imagecreatetruecolor(2, 2);
+ob_start();
+imagepng($corePixel);
+$coreBytes = ob_get_clean();
+imagedestroy($corePixel);
+$coreMedia = wp_get_ability('etchwp-mcp/manage-media')->execute(['action' => 'upload', 'filename' => 'native-core-fixture.png', 'data_base64' => base64_encode($coreBytes)]);
+coreCheck(!is_wp_error($coreMedia), 'Independent native attachment fixture is uploaded for actual media block rendering');
+$coreImageId = $coreMedia['id'];
+$coreImageUrl = wp_get_attachment_url($coreImageId);
+$coreImageMarkup = '<figure class="wp-block-image size-full"><img src="' . esc_url($coreImageUrl) . '" alt="Club visual" class="wp-image-' . $coreImageId . '" /></figure>';
+$coreCases['image'] = $coreImageMarkup;
+$coreCases['gallery'] = '<figure class="wp-block-gallery has-nested-images columns-default is-cropped"><!-- wp:image {"id":' . $coreImageId . ',"sizeSlug":"full"} -->' . $coreImageMarkup . '<!-- /wp:image --></figure>';
+$coreCases['media-text'] = '<div class="wp-block-media-text is-stacked-on-mobile"><figure class="wp-block-media-text__media"><img src="' . esc_url($coreImageUrl) . '" alt="Club visual" class="wp-image-' . $coreImageId . ' size-full" /></figure><div class="wp-block-media-text__content"><!-- wp:paragraph --><p>Club media text</p><!-- /wp:paragraph --></div></div>';
+$coreCases['cover'] = '<div class="wp-block-cover"><span aria-hidden="true" class="wp-block-cover__background has-background-dim"></span><img class="wp-block-cover__image-background wp-image-' . $coreImageId . '" alt="" src="' . esc_url($coreImageUrl) . '" /><div class="wp-block-cover__inner-container"><!-- wp:paragraph --><p>Club cover</p><!-- /wp:paragraph --></div></div>';
+$coreAll = [];
+foreach ($coreCases as $coreName => $coreHtml) {
+    $coreParsed = parse_blocks('<!-- wp:' . $coreName . ' -->' . $coreHtml . '<!-- /wp:' . $coreName . ' -->');
+    if ($coreName === 'list-item') {
+        $coreParsed = parse_blocks('<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>Team one</li><!-- /wp:list-item --></ul><!-- /wp:list -->');
+    }
+    if ($coreName === 'column' || $coreName === 'button') {
+        $container = $coreName === 'column' ? 'columns' : 'buttons';
+        $coreParsed = parse_blocks('<!-- wp:' . $container . ' --><div class="wp-block-' . $container . '"><!-- wp:' . $coreName . ' -->' . $coreHtml . '<!-- /wp:' . $coreName . ' --></div><!-- /wp:' . $container . ' -->');
+    }
+    $coreEditor = new \EtchWpMcp\BlockEditor('');
+    $coreEditor->apply([['op' => 'replace', 'blocks' => $coreParsed]]);
+    $coreRendered = do_blocks($coreEditor->content());
+    coreCheck($coreRendered !== '' && !str_contains($coreRendered, '<script'), 'Native parsed markup and actual rendering: ' . $coreName);
+    array_push($coreAll, ...$coreParsed);
+}
+$coreSaved = coreContentCall(['action' => 'create', 'fields' => ['title' => 'Native core presentation fixture', 'blocks' => $coreAll]]);
+coreCheck(get_post_type($coreSaved['id']) === 'post' && count(parse_blocks(get_post($coreSaved['id'])->post_content)) === count($coreAll), 'Native content persistence preserves complete parsed presentation markup');
+$coreChanged = coreContentCall(['action' => 'update', 'id' => $coreSaved['id'], 'expected_revision' => $coreSaved['revision'], 'operations' => [['op' => 'replace-node', 'target' => [0], 'block' => parse_blocks('<!-- wp:paragraph --><p>Updated club news</p><!-- /wp:paragraph -->')[0]]]]);
+coreCheck(str_contains(get_post($coreChanged['id'])->post_content, 'Updated club news') && str_contains(get_post($coreChanged['id'])->post_content, 'Club pullquote'), 'Targeted replace-node edits one native presentation block and preserves unrelated markup');
+$coreBad = [
+    '<!-- wp:paragraph --><p><script>alert(1)</script></p><!-- /wp:paragraph -->',
+    '<!-- wp:column --><div class="wp-block-column"></div><!-- /wp:column -->',
+    '<!-- wp:paragraph --><p>[registered_secret_shortcode]</p><!-- /wp:paragraph -->',
+    '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta","args":{"key":"_private"}}}}} --><p>Bound value</p><!-- /wp:paragraph -->',
+    '<!-- wp:paragraph {"unknown_provider_callback":"phpinfo"} --><p>Unknown contract</p><!-- /wp:paragraph -->',
+    '<!-- wp:paragraph --><p><a href="javascript:alert(1)">Unsafe</a></p><!-- /wp:paragraph -->',
+];
+foreach ($coreBad as $coreUnsafe) {
+    try {
+        $coreEditor = new \EtchWpMcp\BlockEditor('');
+        $coreEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($coreUnsafe)]]);
+        coreCheck(false, 'Unsafe core block must be rejected');
+    } catch (InvalidArgumentException $error) {
+        coreCheck(true, 'Executable markup, bindings and unverified attributes cannot bypass the core contract');
+    }
+}
+$coreHeading = WP_Block_Type_Registry::get_instance()->get_registered('core/heading');
+$coreOriginalRenderer = $coreHeading->render_callback;
+$coreHeading->render_callback = static fn (): string => 'Unverified provider callback';
+try {
+    $coreEditor = new \EtchWpMcp\BlockEditor('');
+    $coreEditor->apply([['op' => 'replace', 'blocks' => parse_blocks('<!-- wp:heading --><h2>Changed provider</h2><!-- /wp:heading -->')]]);
+    coreCheck(false, 'Changed renderer must be rejected');
+} catch (InvalidArgumentException $error) {
+    coreCheck(true, 'Replaced native renderers fail closed without executing provider callbacks');
+} finally {
+    $coreHeading->render_callback = $coreOriginalRenderer;
+}
+$coreLiteral = '<!-- wp:code --><pre class="wp-block-code"><code>{this.meta._private_token}</code></pre><!-- /wp:code -->';
+$coreEditor = new \EtchWpMcp\BlockEditor('');
+$coreEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($coreLiteral)]]);
+coreCheck(str_contains(do_blocks($coreEditor->content()), '{this.meta._private_token}'), 'Static core code remains literal and does not gain Etch expression evaluation');
+$coreLiteralSaved = coreContentCall(['action' => 'create', 'fields' => ['title' => 'Literal core documentation', 'blocks' => parse_blocks($coreLiteral)]]);
+update_post_meta($coreLiteralSaved['id'], '_private_token', 'PRIVATE-CORE-SENTINEL');
+$GLOBALS['post'] = get_post($coreLiteralSaved['id']);
+setup_postdata($GLOBALS['post']);
+$coreLiteralHtml = apply_filters('the_content', get_post($coreLiteralSaved['id'])->post_content);
+coreCheck(str_contains($coreLiteralHtml, '{this.meta._private_token}') && !str_contains($coreLiteralHtml, 'PRIVATE-CORE-SENTINEL'), 'Actual content persistence and native frontend filters preserve literal code without exposing metadata');
+
+$coreStyleId = 'core-literal-reference-' . substr(md5(wp_generate_uuid4()), 0, 10);
+$coreStyleState = wp_get_ability('etchwp-mcp/inspect-styles')->execute(['collection' => 'styles']);
+$coreStyleCreated = wp_get_ability('etchwp-mcp/manage-styles')->execute(['collection' => 'styles', 'expected_revision' => $coreStyleState['revision'], 'operations' => [['op' => 'create', 'id' => $coreStyleId, 'fields' => ['selector' => '.' . $coreStyleId, 'css' => 'color: red;']]]]);
+coreCheck(!is_wp_error($coreStyleCreated), 'Native style fixture supports literal presentation-reference checks');
+$coreStyleUsage = wp_get_ability('etchwp-mcp/inspect-styles')->execute(['collection' => 'styles', 'id' => $coreStyleId, 'mode' => 'usage']);
+coreCheck(!is_wp_error($coreStyleUsage) && !array_intersect([$coreSaved['id'], $coreLiteralSaved['id']], array_column($coreStyleUsage['items'], 'post_id')), 'Literal core JSON and code expressions do not create uncertain style references');
+$coreStyleConsumer = coreContentCall(['action' => 'create', 'fields' => ['title' => 'Native core style consumer', 'blocks' => parse_blocks('<!-- wp:paragraph {"className":"' . $coreStyleId . '"} --><p class="' . $coreStyleId . '">Styled club content</p><!-- /wp:paragraph -->')]]);
+$coreStyleUsage = wp_get_ability('etchwp-mcp/inspect-styles')->execute(['collection' => 'styles', 'id' => $coreStyleId, 'mode' => 'usage']);
+coreCheck((bool) array_filter($coreStyleUsage['items'], static fn ($use): bool => ($use['post_id'] ?? null) === $coreStyleConsumer['id'] && $use['certainty'] === 'confirmed'), 'Literal native core class references remain confirmed and protected');
+$coreBoundPost = wp_insert_post(['post_type' => 'post', 'post_status' => 'draft', 'post_title' => 'Existing binding fixture', 'post_content' => $coreBad[3]], true);
+$coreBoundState = wp_get_ability('etchwp-mcp/inspect-content')->execute(['id' => $coreBoundPost]);
+$coreBoundMutation = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'update', 'id' => $coreBoundPost, 'expected_revision' => $coreBoundState['revision'], 'fields' => ['title' => 'Would reuse unverified binding']]);
+coreCheck(is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_title === 'Existing binding fixture', 'Already persisted bindings cannot bypass source policy during content reuse');
+wp_delete_post($coreBoundPost, true); // Remove the deliberately unsafe fixture before unrelated recovery phases.
+
+echo 'Completed native core block phase' . PHP_EOL;

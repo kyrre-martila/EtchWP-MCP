@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^ \* Version: //p' etchwp-mcp.php)
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "${1:-}" == "v$version" ]] || {
+    echo 'Release tag must equal v followed by the plugin header version.' >&2
+    exit 1
+}

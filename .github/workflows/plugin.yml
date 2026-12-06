@@ -1,0 +1,72 @@
+name: WordPress plugin
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    # Keep the runner within the pinned Playwright release's supported platforms.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: phpcs:4.0.1
+          coverage: none
+      - name: Check PHP syntax
+        run: find etchwp-mcp.php includes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Check coding standards
+        run: phpcs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Test packaged plugin in WordPress
+        run: bin/test-integration
+      - name: Upload plugin ZIP
+        uses: actions/upload-artifact@v6
+        with:
+          name: etchwp-mcp
+          path: |
+            dist/etchwp-mcp.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate release version
+        run: bin/check-release-version "${GITHUB_REF_NAME}"
+      - uses: actions/download-artifact@v6
+        with:
+          name: etchwp-mcp
+          path: dist
+      - name: Verify installation asset
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          unzip -tq etchwp-mcp.zip
+          test "$(unzip -Z1 etchwp-mcp.zip | cut -d/ -f1 | sort -u)" = etchwp-mcp
+          ! unzip -Z1 etchwp-mcp.zip | grep -E '\.zip$'
+          unzip -p etchwp-mcp.zip etchwp-mcp/etchwp-mcp.php > packaged-plugin.php
+          diff packaged-plugin.php ../etchwp-mcp.php
+      - name: Publish directly installable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/etchwp-mcp.zip dist/SHA256SUMS --verify-tag --generate-notes

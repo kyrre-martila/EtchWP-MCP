@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")/.."
+test_root=$(mktemp -d)
+network="etchwp-test-$(basename "$test_root" | tr 'A-Z' 'a-z')"
+db="$network-db"
+wp="$network-wp"
+
+cleanup() {
+    if [[ "${KEEP_TEST_ENV:-}" == 1 ]]; then
+        printf "Retained disposable integration containers: %s %s\n" "$wp" "$db"
+        return
+    fi
+    docker rm -fv "$wp" "$db" >/dev/null 2>&1 || true
+    docker network rm "$network" >/dev/null 2>&1 || true
+    rm -rf "$test_root"
+}
+trap cleanup EXIT
+
+bin/build-zip
+curl --fail --location --silent --show-error \
+    https://github.com/WordPress/mcp-adapter/releases/download/v0.7.2/mcp-adapter.zip \
+    -o "$test_root/mcp-adapter.zip"
+(cd "$test_root" && sha256sum -c <<< "baab734f26bd347a87947d141bb0728a8594ab7f17af03d2ae2e95e31d828b5b  mcp-adapter.zip")
+unzip -q "$test_root/mcp-adapter.zip" -d "$test_root"
+unzip -q dist/etchwp-mcp.zip -d "$test_root"
+
+docker network create "$network" >/dev/null
+docker run -d --name "$db" --network "$network" \
+    -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_DATABASE=wordpress \
+    -e MARIADB_USER=wordpress -e MARIADB_PASSWORD=disposable-fixture mariadb:11.4 >/dev/null
+docker run -d --name "$wp" --network "$network" -p 127.0.0.1::443 \
+    -e WORDPRESS_DB_HOST="$db" -e WORDPRESS_DB_USER=wordpress \
+    -e WORDPRESS_DB_PASSWORD=disposable-fixture -e WORDPRESS_DB_NAME=wordpress \
+    -e WORDPRESS_CONFIG_EXTRA="define('WP_ENVIRONMENT_TYPE', 'local');" \
+    wordpress:6.9.4-php8.3-apache >/dev/null
+
+ready=0
+for attempt in {1..60}; do
+    if docker exec "$db" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 &&
+       docker exec "$wp" test -f /var/www/html/wp-config.php; then
+        ready=1
+        break
+    fi
+    sleep 1
+done
+if [[ $ready != 1 ]]; then
+    docker logs "$wp"
+    docker logs "$db"
+    exit 1
+fi
+
+for plugin in etchwp-mcp mcp-adapter; do
+    docker cp "$test_root/$plugin" "$wp:/var/www/html/wp-content/plugins/"
+done
+install -d -m 755 "$test_root/etch-fixture"
+install -m 644 tests/etch-fixture/etch.php "$test_root/etch-fixture/etch.php"
+docker cp "$test_root/etch-fixture" "$wp:/var/www/html/wp-content/plugins/"
+install -d -m 755 "$test_root/third-party-fixture"
+install -m 644 tests/third-party-fixture/plugin.php "$test_root/third-party-fixture/plugin.php"
+docker cp "$test_root/third-party-fixture" "$wp:/var/www/html/wp-content/plugins/"
+docker cp tests/trash-disabled.php "$wp:/tmp/trash-disabled.php"
+docker cp tests/page-review.php "$wp:/tmp/page-review.php"
+docker cp tests/style-review.php "$wp:/tmp/style-review.php"
+docker cp tests/styles.php "$wp:/tmp/styles.php"
+docker cp tests/pages.php "$wp:/tmp/pages.php"
+docker cp tests/integration.php "$wp:/tmp/"
+for phase in install missing inactive unsupported ready; do
+    if ! output=$(docker exec "$wp" php /tmp/integration.php "$phase"); then
+        printf '%s\n' "$output"
+        exit 1
+    fi
+    printf '%s\n' "$output"
+    grep -Fxq "Completed $phase phase" <<< "$output"
+done
+docker exec "$wp" php /tmp/styles.php
+docker exec "$wp" php /tmp/style-review.php
+docker exec "$wp" php /tmp/pages.php
+docker exec "$wp" php /tmp/trash-disabled.php
+docker cp tests/lock-worker.php "$wp:/tmp/lock-worker.php"
+docker cp tests/concurrency.php "$wp:/tmp/concurrency.php"
+docker exec "$wp" php /tmp/concurrency.php
+docker cp tests/acss-validator-contract.php "$wp:/tmp/acss-validator-contract.php"
+docker exec "$wp" php /tmp/acss-validator-contract.php
+
+# Real TLS in the disposable container; no production HTTP bypass in the plugin.
+docker exec "$wp" openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
+    -keyout /etc/ssl/private/ssl-cert-snakeoil.key \
+    -out /etc/ssl/certs/ssl-cert-snakeoil.pem -subj /CN=localhost >/dev/null 2>&1
+docker exec "$wp" a2enmod ssl rewrite >/dev/null
+docker exec "$wp" a2ensite default-ssl >/dev/null
+docker exec "$wp" sh -c 'printf "%s\n" "SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=\$1" "RewriteEngine On" "RewriteRule ^\\.well-known/oauth- /index.php [L]" "RewriteCond %{REQUEST_FILENAME} !-f" "RewriteCond %{REQUEST_FILENAME} !-d" "RewriteRule . /index.php [L]" > /var/www/html/.htaccess'
+docker exec "$wp" apache2ctl graceful
+sleep 1
+for file in oauth native-mcp oauth-admin; do
+    docker cp "tests/$file.php" "$wp:/tmp/$file.php"
+done
+if ! output=$(docker exec "$wp" php /tmp/oauth.php); then
+    printf '%s\n' "$output"
+    docker logs --tail 30 "$wp"
+    exit 1
+fi
+printf '%s\n' "$output"
+grep -Fxq 'Completed OAuth phase' <<< "$output"
+
+# Browser enforcement must be tested separately from curl-based integration assertions.
+docker cp tests/oauth-browser-setup.php "$wp:/tmp/oauth-browser-setup.php"
+browser_port=$(docker port "$wp" 443/tcp | cut -d: -f2)
+docker exec "$wp" php /tmp/oauth-browser-setup.php "https://localhost:$browser_port" > "$test_root/browser.json"
+docker cp "$wp:/etc/ssl/private/ssl-cert-snakeoil.key" "$test_root/callback.key"
+docker cp "$wp:/etc/ssl/certs/ssl-cert-snakeoil.pem" "$test_root/callback.crt"
+node tests/oauth-browser.cjs "$test_root/browser.json"
+
+# Optional private compatibility phase. Source directories are never packaged or uploaded.
+if [[ -n "${ETCH_LICENSED_DIR:-}" && -n "${ACSS_LICENSED_DIR:-}" ]]; then
+    test -f "$ETCH_LICENSED_DIR/etch.php"
+    test -f "$ACSS_LICENSED_DIR/automatic-css.php"
+    docker cp "$ETCH_LICENSED_DIR" "$wp:/var/www/html/wp-content/plugins/etch"
+    docker cp "$ACSS_LICENSED_DIR" "$wp:/var/www/html/wp-content/plugins/automatic-css"
+    # Do not contact licensing/update services from disposable compatibility tests.
+    docker exec "$wp" mkdir -p /var/www/html/wp-content/mu-plugins
+    docker cp tests/licensed-network.php "$wp:/var/www/html/wp-content/mu-plugins/licensed-network.php"
+    # Mirror normal WordPress installation permissions even when private source archives
+    # were extracted under the operator's restrictive umask. Originals remain private.
+    docker exec "$wp" sh -c 'chmod 644 /var/www/html/wp-content/mu-plugins/licensed-network.php; find /var/www/html/wp-content/plugins/etch /var/www/html/wp-content/plugins/automatic-css -type d -exec chmod 755 {} +; find /var/www/html/wp-content/plugins/etch /var/www/html/wp-content/plugins/automatic-css -type f -exec chmod 644 {} +'
+    docker cp tests/licensed-setup.php "$wp:/tmp/licensed-setup.php"
+    docker cp tests/licensed-styles.php "$wp:/tmp/licensed-styles.php"
+    docker exec "$wp" php /tmp/licensed-setup.php
+    docker exec "$wp" php /tmp/licensed-styles.php
+    docker cp tests/licensed-mcp-http.php "$wp:/tmp/licensed-mcp-http.php"
+    docker exec "$wp" php /tmp/licensed-mcp-http.php
+    docker cp tests/library.php "$wp:/tmp/library.php"
+    docker exec "$wp" php /tmp/library.php
+    docker cp tests/dynamic.php "$wp:/tmp/dynamic.php"
+    docker exec "$wp" php /tmp/dynamic.php
+    docker cp tests/acss.php "$wp:/tmp/acss.php"
+    docker exec "$wp" php /tmp/acss.php
+    docker cp tests/native-recipes.php "$wp:/tmp/native-recipes.php"
+    docker exec "$wp" php /tmp/native-recipes.php
+    docker cp tests/final-workflow.php "$wp:/tmp/final-workflow.php"
+    docker exec "$wp" php /tmp/final-workflow.php
+    docker cp tests/security-review.php "$wp:/tmp/security-review.php"
+    docker exec "$wp" php /tmp/security-review.php
+    docker cp tests/native-resources.php "$wp:/tmp/native-resources.php"
+    docker exec "$wp" php /tmp/native-resources.php definitions
+    docker exec "$wp" php /tmp/native-resources.php
+    docker cp tests/native-content-capabilities.php "$wp:/tmp/native-content-capabilities.php"
+    docker exec "$wp" php /tmp/native-content-capabilities.php
+    docker cp tests/native-core-settings.php "$wp:/tmp/native-core-settings.php"
+    docker exec "$wp" php /tmp/native-core-settings.php
+    docker cp tests/native-site-references.php "$wp:/tmp/native-site-references.php"
+    docker exec "$wp" php /tmp/native-site-references.php
+    docker cp tests/native-condition-pairs.php "$wp:/tmp/native-condition-pairs.php"
+    docker exec "$wp" php /tmp/native-condition-pairs.php
+    docker cp "$wp:/tmp/native-condition-pairs.json" "$test_root/native-condition-pairs.json"
+    node tests/native-condition-client.mjs "$ETCH_LICENSED_DIR/apps/dist/builder/builder.js" "$test_root/native-condition-pairs.json"
+    docker cp tests/native-condition-literals.php "$wp:/tmp/native-condition-literals.php"
+    docker exec "$wp" php /tmp/native-condition-literals.php
+    docker cp tests/native-property-groups.php "$wp:/tmp/native-property-groups.php"
+    docker exec "$wp" php /tmp/native-property-groups.php
+    docker cp tests/native-private-taxonomy.php "$wp:/tmp/native-private-taxonomy.php"
+    docker exec "$wp" php /tmp/native-private-taxonomy.php definitions
+    docker exec "$wp" php /tmp/native-private-taxonomy.php
+    docker cp tests/native-field-lifecycle.php "$wp:/tmp/native-field-lifecycle.php"
+    docker exec "$wp" php /tmp/native-field-lifecycle.php
+    docker cp tests/native-field-validation.php "$wp:/tmp/native-field-validation.php"
+    docker exec "$wp" php /tmp/native-field-validation.php
+    docker cp tests/native-metadata-projection.php "$wp:/tmp/native-metadata-projection.php"
+    docker exec "$wp" php /tmp/native-metadata-projection.php
+    docker cp tests/native-cms-configuration.php "$wp:/tmp/native-cms-configuration.php"
+    docker exec "$wp" php /tmp/native-cms-configuration.php definitions
+    docker exec "$wp" php /tmp/native-cms-configuration.php
+    docker cp tests/native-media-images.php "$wp:/tmp/native-media-images.php"
+    docker exec "$wp" php /tmp/native-media-images.php
+    docker cp tests/native-media-network.php "$wp:/tmp/native-media-network.php"
+    docker exec "$wp" php /tmp/native-media-network.php
+    docker cp tests/native-media-policy.php "$wp:/tmp/native-media-policy.php"
+    docker exec "$wp" php /tmp/native-media-policy.php
+    docker cp tests/native-core-blocks.php "$wp:/tmp/native-core-blocks.php"
+    docker exec "$wp" php /tmp/native-core-blocks.php
+    docker cp tests/native-classic-navigation.php "$wp:/tmp/native-classic-navigation.php"
+    docker exec "$wp" php /tmp/native-classic-navigation.php
+    docker cp tests/native-modifier-parity.php "$wp:/tmp/native-modifier-parity.php"
+    docker exec "$wp" php /tmp/native-modifier-parity.php
+    docker cp tests/native-block-parity.php "$wp:/tmp/native-block-parity.php"
+    docker exec "$wp" php /tmp/native-block-parity.php
+    docker cp tests/native-main-preview.php "$wp:/tmp/native-main-preview.php"
+    docker exec "$wp" php /tmp/native-main-preview.php
+    docker cp tests/native-public-fields.php "$wp:/tmp/native-public-fields.php"
+    docker exec "$wp" php /tmp/native-public-fields.php declare
+    docker exec "$wp" php /tmp/native-public-fields.php verify
+    docker exec "$wp" php /tmp/native-public-fields.php revoked
+    docker cp tests/native-assignments.php "$wp:/tmp/native-assignments.php"
+    docker exec "$wp" php /tmp/native-assignments.php
+    docker cp tests/native-settings.php "$wp:/tmp/native-settings.php"
+    docker exec "$wp" php /tmp/native-settings.php
+    docker cp tests/native-failures.php "$wp:/tmp/native-failures.php"
+    docker exec "$wp" php /tmp/native-failures.php
+fi
