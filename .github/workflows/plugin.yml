@@ -33,6 +33,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Test packaged plugin in WordPress
         run: bin/test-integration
+      - name: Test latest stable WordPress compatibility
+        env:
+          WORDPRESS_IMAGE: wordpress:php8.3-apache
+        run: bin/test-integration
       - name: Upload plugin ZIP
         uses: actions/upload-artifact@v6
         with:
@@ -77,16 +81,21 @@ jobs:
         run: |
           wp-env run cli wp plugin check etchwp-mcp --format=json --require=./wp-content/plugins/plugin-check/cli.php > "$RUNNER_TEMP/plugin-check-results.txt"
           cat "$RUNNER_TEMP/plugin-check-results.txt"
+          # WP is retained in the independent GitHub distribution name and slug.
+          wp-env run cli wp plugin check etchwp-mcp --ignore-codes=trademarked_term --format=json --require=./wp-content/plugins/plugin-check/cli.php > "$RUNNER_TEMP/plugin-check-filtered.txt"
+          cat "$RUNNER_TEMP/plugin-check-filtered.txt"
       - name: Test baseline gate
         run: python3 .github/scripts/test-plugin-check-summary.py -v
       - name: Summarize findings and check baseline
-        run: python3 .github/scripts/plugin-check-summary.py "$RUNNER_TEMP/plugin-check-results.txt" .github/plugin-check-baseline.json
+        run: python3 .github/scripts/plugin-check-summary.py "$RUNNER_TEMP/plugin-check-filtered.txt" .github/plugin-check-baseline.json
       - name: Upload full scan report
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: plugin-check-results
-          path: ${{ runner.temp }}/plugin-check-results.txt
+          path: |
+            ${{ runner.temp }}/plugin-check-results.txt
+            ${{ runner.temp }}/plugin-check-filtered.txt
           if-no-files-found: error
 
   release:
