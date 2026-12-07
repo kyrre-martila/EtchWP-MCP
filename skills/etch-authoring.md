@@ -461,27 +461,14 @@ pages immediately when saved.
 Read complete native blocks/properties and use the returned fingerprint.
 Raw chunks are 32768-byte Base64 JSON chunks; pin revisions across pages.
 
-`manage-library` takes kind, action(create/update/edit/duplicate/delete/restore/
+`manage-library` takes kind, action(create/update/edit/duplicate/delete/purge/restore/
 assign/unassign), optional id, expected_revision, fields, operations, dry_run,
 snapshot_id and **acknowledge_global_effect:true**. Native definitions are
 published, not drafts. Components' fields are name, description, key, blocks,
 properties; templates' fields are name, slug, blocks. Component keys begin with
 an uppercase letter and contain letters/digits. Duplicate requires a new key or
 slug. `edit` uses existing edit-page operations against the definition. Recovery
-handles are returned and listed on inspection. `delete` uses WordPress trash,
-retaining IDs, native metadata and keys. Inspect the trashed record (list results
-include status) and call `restore` with its **current trash revision**; snapshot_id
-is not needed for untrash. Restoration preserves the verified pre-trash status (including drafts); restoring
-a previously published definition republishes it and requires the global acknowledgement. Trashed component keys remain reserved;
-slug/key collisions must be reconciled first. A formerly empty draft slug may be
-normalized by WordPress; inspect returned status/slug and native_slug_normalized. If WordPress trash is disabled,
-delete fails safely. WordPress may automatically empty trash after its configured
-retention period: this is not an indefinite backup. After external permanent
-deletion only, recovery uses the deletion snapshot and **pre-delete fingerprint**
-and receives a new ID. Inspect all consumers and replace old component refs;
-verify template slug/theme/hierarchy and explicit page assignments. Unknown private
-metadata is not recreated by snapshot recovery. Restore on a non-trashed record
-with snapshot_id restores authored fields, not a general status/site rollback.
+handles are returned and listed on inspection. `delete` permanently removes native components/templates through Etch. Preview with dry_run:true, inspect references and hierarchy effects, obtain explicit user confirmation, and set acknowledge_permanent_deletion:true. Recovery uses the deletion snapshot and pre-delete fingerprint and creates a new ID; reconcile consumers, slug/theme/hierarchy and assignments. Unknown private metadata is not recreated. Legacy trashed records remain inspectable; restore with the current trash revision preserves the original ID and verified prior status, or purge with explicit permanent acknowledgement. Restore on an active record with snapshot_id restores authored fields, not a general site rollback.
 
 A native property example:
 `{"name":"Heading","key":"heading","type":{"primitive":"string"},"default":"Our club"}`.
@@ -1009,4 +996,4 @@ Failures can trigger best-effort native compensation that skips conflicting valu
 
 ## Explicit permanent deletion
 
-Library `delete` and block navigation `trash` remain reversible. Inspect library records (including trash) or list block navigation with `status: "trash"`. To permanently delete an already-trashed record, inspect its current revision, then use `action: "purge"`, `expected_revision`, `acknowledge_global_effect: true`, and `acknowledge_permanent_deletion: true`. Preview with `dry_run: true`; template hierarchy acknowledgement remains required where applicable. Active and trashed consumers must be reconciled before deletion. A successful purge returns a null revision and a recovery snapshot handle. Library snapshot recreation requires a new ID; navigation snapshot restore cannot recreate a deleted ID. Neither operation is a full backup. Ordinary posts and classic navigation are unchanged.
+Library `delete` is permanent and requires explicit acknowledgement. Block navigation `trash` remains reversible. Inspect library records (including trash) or list block navigation with `status: "trash"`. To permanently delete an already-trashed record, inspect its current revision, then use `action: "purge"`, `expected_revision`, `acknowledge_global_effect: true`, and `acknowledge_permanent_deletion: true`. Preview with `dry_run: true`; template hierarchy acknowledgement remains required where applicable. Active and trashed consumers must be reconciled before deletion. A successful purge returns a null revision and a recovery snapshot handle. Library snapshot recreation requires a new ID; navigation snapshot restore cannot recreate a deleted ID. Neither operation is a full backup. Ordinary posts and classic navigation are unchanged.
