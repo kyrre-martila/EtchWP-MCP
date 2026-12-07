@@ -820,10 +820,10 @@ Metadata recovery uses native attachment APIs. Media deletion is not exposed.
 
 inspect-navigation/manage-navigation operate native wp_navigation records through
 /wp/v2/navigation, requiring edit_theme_options. Actions: create/update/
-trash/restore; fields.name and fields.blocks. Use native core/navigation-link and
+delete/purge/restore; fields.name and fields.blocks. Delete is permanent; obtain explicit confirmation and set acknowledge_permanent_deletion:true. Purge and untrash are for legacy trash. Use native core/navigation-link and
 core/navigation-submenu blocks with bounded plain labels/public URLs, safe kinds
 and public published post/term references. Maximum 200 links/eight levels. Native
-snapshots/trash protect recovery; saved core/navigation refs prevent deletion.
+snapshots retain authored data but cannot recreate deleted IDs; saved core/navigation refs prevent deletion.
 
 Insert `{"blockName":"core/navigation","attrs":{"ref":123},"innerBlocks":[],"innerHTML":"","innerContent":[]}`
 inside an Etch header component, then reference that component from pages/templates.
@@ -996,4 +996,4 @@ Failures can trigger best-effort native compensation that skips conflicting valu
 
 ## Explicit permanent deletion
 
-Library `delete` is permanent and requires explicit acknowledgement. Block navigation `trash` remains reversible. Inspect library records (including trash) or list block navigation with `status: "trash"`. To permanently delete an already-trashed record, inspect its current revision, then use `action: "purge"`, `expected_revision`, `acknowledge_global_effect: true`, and `acknowledge_permanent_deletion: true`. Preview with `dry_run: true`; template hierarchy acknowledgement remains required where applicable. Active and trashed consumers must be reconciled before deletion. A successful purge returns a null revision and a recovery snapshot handle. Library snapshot recreation requires a new ID; navigation snapshot restore cannot recreate a deleted ID. Neither operation is a full backup. Ordinary posts and classic navigation are unchanged.
+Library and block navigation `delete` are permanent and require explicit acknowledgement. No new hidden trash is created. Inspect library records (including trash) or list block navigation with `status: "trash"`. To permanently delete an already-trashed record, inspect its current revision, then use `action: "purge"`, `expected_revision`, `acknowledge_global_effect: true`, and `acknowledge_permanent_deletion: true`. Preview with `dry_run: true`; template hierarchy acknowledgement remains required where applicable. Active and trashed consumers must be reconciled before deletion. A successful purge returns a null revision and a recovery snapshot handle. Library snapshot recreation requires a new ID; navigation snapshot restore cannot recreate a deleted ID. Neither operation is a full backup. Ordinary posts and classic navigation are unchanged.
