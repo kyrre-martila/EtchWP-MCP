@@ -78,4 +78,23 @@ if (is_wp_error($recreated)) {
     throw new RuntimeException($recreated->get_error_message());
 }
 libraryCheck(!is_wp_error($recreated) && $recreated['id'] === $templateCopy['id'], 'Native template untrash preserves the original ID and hierarchy slug');
+
+$purgeArgs = ['id' => $copy['id'], 'expected_revision' => $deleted['revision']];
+libraryCheck(is_wp_error(libraryCall('components', 'purge', $purgeArgs)), 'Purge requires explicit irreversible acknowledgement');
+$purgeArgs['acknowledge_permanent_deletion'] = true;
+$preview = libraryCall('components', 'purge', $purgeArgs + ['dry_run' => true]);
+libraryCheck(!is_wp_error($preview) && !$preview['changed'] && get_post_status($copy['id']) === 'trash', 'Purge preview preserves trashed component');
+libraryCheck(is_wp_error(libraryCall('components', 'purge', array_replace($purgeArgs, ['expected_revision' => str_repeat('0', 64)]))), 'Purge rejects stale revision');
+$consumer = wp_insert_post(['post_type' => 'page', 'post_status' => 'draft', 'post_title' => 'Purge consumer', 'post_content' => serialize_blocks([libraryBlock('etch/component', ['ref' => $copy['id']])])]);
+wp_trash_post($consumer);
+libraryCheck(is_wp_error(libraryCall('components', 'purge', $purgeArgs)), 'Trashed consumer prevents permanent deletion');
+wp_delete_post($consumer, true);
+$purged = libraryCall('components', 'purge', $purgeArgs);
+libraryCheck(!is_wp_error($purged) && !get_post($copy['id']) && isset($purged['snapshot_id']), 'Purge permanently removes unused component with snapshot');
+libraryCheck(is_wp_error(libraryCall('templates', 'purge', ['id' => $recreated['id'], 'expected_revision' => $recreated['revision'], 'acknowledge_permanent_deletion' => true])), 'Purge refuses active template');
+$trashAgain = libraryCall('templates', 'delete', ['id' => $recreated['id'], 'expected_revision' => $recreated['revision'], 'acknowledge_hierarchy_effect' => true]);
+libraryCheck(!is_wp_error($trashAgain), 'Restored template can be trashed again');
+$purgedTemplate = libraryCall('templates', 'purge', ['id' => $recreated['id'], 'expected_revision' => $trashAgain['revision'], 'acknowledge_hierarchy_effect' => true, 'acknowledge_permanent_deletion' => true]);
+libraryCheck(!is_wp_error($purgedTemplate) && !get_post($recreated['id']), 'Purge permanently removes trashed template');
+
 echo "Completed licensed library phase\n";
