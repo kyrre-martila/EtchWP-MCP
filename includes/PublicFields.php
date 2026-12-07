@@ -174,6 +174,7 @@ final class PublicFields
         $count = 0;
         $bytes = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded fresh raw content scan before public field removal.
             $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Public-field reference scan failed.');
