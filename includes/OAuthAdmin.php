@@ -33,7 +33,7 @@ final class OAuthAdmin
 
     private static function requirePost(): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        if ((wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) !== 'POST') { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact HTTP method comparison.
             header('Allow: POST');
             wp_die('Method not allowed.', '', ['response' => 405]);
         }
@@ -59,7 +59,7 @@ final class OAuthAdmin
             wp_die('Not allowed.', '', ['response' => 403]);
         }
         global $wpdb;
-        $page = max(1, min(10000, (int) ($_GET['paged'] ?? 1)));
+        $page = max(1, min(10000, isset($_GET['paged']) && is_string($_GET['paged']) ? (int) wp_unslash($_GET['paged']) : 1)); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only pagination, scalar checked, integer cast and bounded to 1..10000; capability checked above.
         $table = OAuthStore::table();
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id, data, expires, updated FROM %i WHERE kind = 'client' ORDER BY updated DESC, id LIMIT 50 OFFSET %d",
@@ -107,8 +107,8 @@ final class OAuthAdmin
         if (!current_user_can('manage_options')) {
             wp_die('Not allowed.', '', ['response' => 403]);
         }
-        $operation = isset($_POST['operation']) && is_string($_POST['operation']) ? wp_unslash($_POST['operation']) : '';
-        $id = isset($_POST['client']) && is_string($_POST['client']) ? wp_unslash($_POST['client']) : '';
+        $operation = isset($_POST['operation']) && is_string($_POST['operation']) ? wp_unslash($_POST['operation']) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact operation allowlist checked below; nonce binds original value.
+        $id = isset($_POST['client']) && is_string($_POST['client']) ? wp_unslash($_POST['client']) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact hex ID validation before deletion; nonce binds original value.
         check_admin_referer('etchwp-clients:' . $operation . ':' . $id);
         global $wpdb;
         if ($operation === 'remove' && preg_match('/^[a-f0-9]{64}$/D', $id)) {
