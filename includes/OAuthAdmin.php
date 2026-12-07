@@ -61,11 +61,13 @@ final class OAuthAdmin
         global $wpdb;
         $page = max(1, min(10000, isset($_GET['paged']) && is_string($_GET['paged']) ? (int) wp_unslash($_GET['paged']) : 1)); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only pagination, scalar checked, integer cast and bounded to 1..10000; capability checked above.
         $table = OAuthStore::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Fresh paginated client registrations from dedicated OAuth table.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id, data, expires, updated FROM %i WHERE kind = 'client' ORDER BY updated DESC, id LIMIT 50 OFFSET %d",
             $table,
             ($page - 1) * 50
         ), ARRAY_A);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Current client count for administrative pagination.
         $count = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE kind = 'client'", $table));
         echo '<div class="wrap"><h1>MCP OAuth clients</h1>';
         echo '<p>Client names are unverified. Removing a registration immediately invalidates its OAuth connections for every user. Secrets are never displayed.</p>';
@@ -112,8 +114,10 @@ final class OAuthAdmin
         check_admin_referer('etchwp-clients:' . $operation . ':' . $id);
         global $wpdb;
         if ($operation === 'remove' && preg_match('/^[a-f0-9]{64}$/D', $id)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Immediate client revocation in dedicated OAuth table.
             $wpdb->delete(OAuthStore::table(), ['kind' => 'client', 'id' => $id]);
         } elseif ($operation === 'cleanup-unused') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Conditional removal of unapproved registrations without stale reads.
             $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE kind = 'client' AND updated = 0", OAuthStore::table()));
         } else {
             wp_die('Invalid operation.', '', ['response' => 400]);
