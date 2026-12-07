@@ -150,14 +150,14 @@ Nothing in this disclaimer excludes or limits liability where such exclusion or 
 
 ### Plugin Check review
 
-The CI baseline retains reviewed findings rather than treating every static warning as a defect.
+CI requires zero errors and warnings after the explicit trademark exception. Ordinary and licensed integration tests passed on WordPress 6.9.4 and 7.1.5.
 
 - OAuthStore and OAuthAdmin use a dedicated OAuth table. Conditional updates, one-time consumption, rate budgets, revocation, registration administration and bounded cleanup require current database state. Do not cache authentication decisions or replace atomic SQL with read-modify-write option calls.
 - MutationGuard uses conditional SQL on its lease option for acquisition, renewal and release. Cached lease reads would undermine ownership checks.
 - ClassicNavigation, CmsAbilities, DynamicAbilities, LibraryAbilities, NavigationAbilities, PublicFields and StyleAbilities use direct queries for reference checks, content counts and bounded scans, including records outside normal published-content queries. Fresh results are needed before destructive operations. These scans can still be expensive on large sites; review performance with representative data before changing their semantics.
 - Library metadata lookups and exclusion queries retain their current behavior; performance findings are deferred pending measurement.
 - The mcp_adapter_create_default_server hook belongs to the upstream MCP Adapter and must retain its name.
-- Product-name trademark findings are retained for the independent GitHub distribution; the plugin is not endorsed by the integrated products.
+- Plugin Check uses `--ignore-codes=trademarked_term` because the independent GitHub distribution retains WP in its name and slug. This exception applies to the entire finding code; the unfiltered report is retained for review. The plugin is not endorsed by the integrated products.
 - Tested up to records the WordPress version actually tested, not an unverified newer release.
 
-This review does not establish that every query is optimal or that the plugin is free of security defects. CI rejects increases over the recorded baseline; licensed integration tests remain necessary before release.
+This review does not establish that every query is optimal or that the plugin is free of security defects. CI rejects every remaining finding; licensed integration tests remain necessary before release.
