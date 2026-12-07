@@ -34,7 +34,7 @@ docker run -d --name "$wp" --network "$network" -p 127.0.0.1::443 \
     -e WORDPRESS_DB_HOST="$db" -e WORDPRESS_DB_USER=wordpress \
     -e WORDPRESS_DB_PASSWORD=disposable-fixture -e WORDPRESS_DB_NAME=wordpress \
     -e WORDPRESS_CONFIG_EXTRA="define('WP_ENVIRONMENT_TYPE', 'local');" \
-    wordpress:6.9.4-php8.3-apache >/dev/null
+    "${WORDPRESS_IMAGE:-wordpress:6.9.4-php8.3-apache}" >/dev/null
 
 ready=0
 for attempt in {1..60}; do
@@ -50,6 +50,9 @@ if [[ $ready != 1 ]]; then
     docker logs "$db"
     exit 1
 fi
+
+# Record the actual core version, including when a floating image tag is used.
+docker exec "$wp" php -r 'require "/var/www/html/wp-includes/version.php"; echo "Tested WordPress version: ", $wp_version, PHP_EOL;'
 
 for plugin in etchwp-mcp mcp-adapter; do
     docker cp "$test_root/$plugin" "$wp:/var/www/html/wp-content/plugins/"

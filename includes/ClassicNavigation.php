@@ -245,6 +245,7 @@ final class ClassicNavigation
         $count = 0;
         $bytes = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded raw content scan includes unpublished consumers before deletion.
             $posts = $wpdb->get_results($wpdb->prepare("SELECT ID, post_content FROM {$wpdb->posts} WHERE ID>%d AND post_type <> 'revision' ORDER BY ID LIMIT 100", $last));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Legacy-widget content reference scan failed.');
@@ -257,7 +258,9 @@ final class ClassicNavigation
                 self::legacyBlocks(parse_blocks($post->post_content), $id);
             }
         } while (count($posts) === 100);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Size-limited raw block-widget option read for reference safety.
         $raw = $wpdb->get_var("SELECT CASE WHEN LENGTH(option_value)>1048576 THEN NULL ELSE option_value END FROM {$wpdb->options} WHERE option_name='widget_block'");
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Distinguish missing widget option from oversized value.
         if ($wpdb->last_error || $raw === null && $wpdb->get_var("SELECT option_id FROM {$wpdb->options} WHERE option_name='widget_block'")) {
             throw new InvalidArgumentException('Native block-widget references cannot be verified within 1 MiB.');
         }
@@ -276,6 +279,7 @@ final class ClassicNavigation
     {
         global $wpdb;
         self::legacyReferences($id);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check current menu-item relationships before menu deletion.
         $linked = $wpdb->get_var($wpdb->prepare("SELECT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->term_relationships} r ON p.ID=r.object_id JOIN {$wpdb->term_taxonomy} t ON r.term_taxonomy_id=t.term_taxonomy_id WHERE p.post_type='nav_menu_item' AND t.taxonomy='nav_menu' AND t.term_id=%d LIMIT 1", $id));
         $options = get_option('nav_menu_options', []);
         if (in_array($id, array_map('intval', $options['auto_add'] ?? []), true)) {
@@ -295,6 +299,7 @@ final class ClassicNavigation
         $count = 0;
         $bytes = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded scan of all theme location assignments, including inactive themes.
             $rows = $wpdb->get_results($wpdb->prepare("SELECT option_id, CASE WHEN LENGTH(option_value)>1048576 THEN NULL ELSE option_value END AS raw_value FROM {$wpdb->options} WHERE option_id>%d AND option_name LIKE %s ORDER BY option_id LIMIT 10", $last, $wpdb->esc_like('theme_mods_') . '%'));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Theme location reference scan failed.');
@@ -321,6 +326,7 @@ final class ClassicNavigation
     private static function unusedItem(int $id): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check current child relationships before deleting menu item.
         $child = $wpdb->get_var($wpdb->prepare("SELECT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE p.post_type='nav_menu_item' AND m.meta_key='_menu_item_menu_item_parent' AND m.meta_value=%s LIMIT 1", (string) $id));
         if ($wpdb->last_error || $child) {
             throw new InvalidArgumentException('Menu item has children. Move them before trashing.');

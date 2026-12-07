@@ -139,6 +139,7 @@ final class LibraryAbilities
         $found = [];
         if ($kind === 'templates') {
             $originalSlug = $target->post_status === 'trash' ? (string) get_post_meta($id, '_wp_desired_post_slug', true) : '';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Exact template slug and legacy trash slug reference lookup before deletion.
             $ids = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE m.meta_key='_wp_page_template' AND (BINARY m.meta_value=BINARY %s OR BINARY m.meta_value=BINARY %s) AND p.post_type NOT IN ('revision','attachment') LIMIT 10001", $target->post_name, $originalSlug !== '' ? $originalSlug : $target->post_name));
             if ($wpdb->last_error || count($ids) > 10000) {
                 throw new InvalidArgumentException('Template reference query failed or exceeds 10000 records.');
@@ -156,6 +157,7 @@ final class LibraryAbilities
         $bytes = 0;
         $scanned = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded raw content scan includes unpublished consumers.
             $posts = $wpdb->get_results($wpdb->prepare("SELECT ID, post_content, post_status FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $offset));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Reference query failed.');
@@ -301,6 +303,7 @@ final class LibraryAbilities
                 }
             }
             if (isset($fields['key']) || $untrash && $kind === 'components') {
+                // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value, WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in -- Preserve native metadata selection and exclude target record; performance tradeoff documented in README.
                 $collisions = get_posts(['post_type' => 'wp_block', 'post_status' => ['publish', 'draft', 'private', 'pending', 'future', 'trash'], 'meta_key' => 'etch_component_html_key', 'meta_value' => $fields['key'] ?? $before['key'], 'post__not_in' => $action === 'duplicate' ? [] : [$post->ID ?? 0], 'numberposts' => 1]);
                 if ($collisions) {
                     throw new InvalidArgumentException('Component key already exists.');

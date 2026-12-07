@@ -22,10 +22,13 @@ final class MutationGuard
         }
         global $wpdb;
         $value = wp_json_encode(['token' => bin2hex(random_bytes(16)), 'expires' => time() + 300, 'resource' => $resource]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic lease acquisition using unique option key.
         $inserted = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name,option_value,autoload) VALUES (%s,%s,'off')", self::NAME, $value));
         if ($inserted !== 1) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current lease directly before conditional takeover.
             $old = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", self::NAME));
             $lease = is_string($old) ? json_decode($old, true) : null;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Compare-and-swap expired lease; cached state is unsafe.
             if (!$lease || ($lease['expires'] ?? PHP_INT_MAX) >= time() || $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=BINARY %s", $value, self::NAME, $old)) !== 1) {
                 return new WP_Error('etchwp_mcp_resource_busy', 'Another MCP authoring mutation holds the site reference lease. Retry after inspection; no mutation dispatched.', ['status' => 409, 'retry_after' => 2, 'resource' => $resource]);
             }
@@ -53,10 +56,12 @@ final class MutationGuard
         }
         $next = wp_json_encode(array_replace($lease, ['expires' => time() + 300]));
         // A changed token/expired replacement cannot be renewed by its former owner.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify current lease ownership before renewal.
         $current = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s", self::NAME));
         if ($current !== self::$value) {
             throw new \RuntimeException('MCP authoring lease ownership was lost.');
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Conditional lease renewal preserves ownership.
         if ($next !== self::$value && $wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=BINARY %s", $next, self::NAME, self::$value)) !== 1) {
             throw new \RuntimeException('MCP authoring lease could not be renewed.');
         }
@@ -99,6 +104,7 @@ final class MutationGuard
     {
         if (self::$value !== null) {
             global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Conditional release cannot delete another owner's lease.
             $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name=%s AND BINARY option_value=BINARY %s", self::NAME, self::$value));
         }
         self::$value = null;

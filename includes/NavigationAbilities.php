@@ -218,7 +218,7 @@ final class NavigationAbilities
             return false;
         };
         do {
-            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content,post_status FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
+            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content,post_status FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last)); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded fresh raw content scan includes unpublished navigation consumers.
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Navigation reference scan failed.');
             }

@@ -14,15 +14,15 @@
 defined('ABSPATH') || exit;
 
 if (PHP_VERSION_ID < 80100) {
-    $notice = static function (): void {
+    $etchwp_mcp_notice = static function (): void {
         if (current_user_can('activate_plugins') || current_user_can('manage_network_plugins')) {
             echo '<div class="notice notice-error"><p>' .
                 esc_html__('Etch WP MCP requires PHP 8.1 or later.', 'etchwp-mcp') . '</p></div>';
         }
     };
 
-    add_action('admin_notices', $notice);
-    add_action('network_admin_notices', $notice);
+    add_action('admin_notices', $etchwp_mcp_notice);
+    add_action('network_admin_notices', $etchwp_mcp_notice);
     return;
 }
 

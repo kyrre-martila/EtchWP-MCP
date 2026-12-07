@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a successful Plugin Check CLI report against the reviewed baseline."""
+"""Require zero findings in a successful filtered Plugin Check CLI report."""
 import collections
 import json
 import os
@@ -7,7 +7,6 @@ import pathlib
 import sys
 
 report = pathlib.Path(sys.argv[1])
-baseline = json.loads(pathlib.Path(sys.argv[2]).read_text())
 lines = report.read_text().splitlines()
 counts = collections.Counter()
 totals = collections.Counter()
@@ -36,13 +35,13 @@ while i < len(lines):
         counts[f"{file}|{severity}|{code}"] += 1
         totals[severity] += 1
 
-regressions = counts - collections.Counter(baseline["counts"])
+regressions = counts
 summary = [
     "## WordPress Plugin Check",
     "",
     f"- Errors: {totals['ERROR']}",
     f"- Warnings: {totals['WARNING']}",
-    f"- Findings above baseline (per file and rule): {sum(regressions.values())}",
+    f"- Remaining findings: {sum(regressions.values())}",
     "",
 ]
 for key, count in sorted(regressions.items()):

@@ -1,4 +1,4 @@
-"""Regression tests for the Plugin Check baseline gate."""
+"""Regression tests for the Plugin Check zero-findings gate."""
 import json
 import os
 import pathlib
@@ -10,17 +10,13 @@ import unittest
 SCRIPT = pathlib.Path(__file__).with_name("plugin-check-summary.py")
 
 
-class BaselineGate(unittest.TestCase):
+class ZeroFindingsGate(unittest.TestCase):
     def run_gate(self, report):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "report").write_text(report)
-            (root / "baseline").write_text(json.dumps({
-                "counts": {"a.php|ERROR|rule.a": 1}
-            }))
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), str(root / "report"),
-                 str(root / "baseline")],
+                [sys.executable, str(SCRIPT), str(root / "report")],
                 env={**os.environ, "GITHUB_STEP_SUMMARY": str(root / "summary")},
                 capture_output=True, text=True,
             )
@@ -32,7 +28,7 @@ class BaselineGate(unittest.TestCase):
         ) + "\n"
 
     def test_existing(self):
-        self.assertEqual(self.run_gate(self.report()).returncode, 0)
+        self.assertEqual(self.run_gate(self.report()).returncode, 1)
 
     def test_fixed(self):
         self.assertEqual(self.run_gate("").returncode, 0)
@@ -40,7 +36,7 @@ class BaselineGate(unittest.TestCase):
     def test_increased_count(self):
         result = self.run_gate(self.report(count=2))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("Findings above baseline (per file and rule): 1", result.stdout)
+        self.assertIn("Remaining findings: 2", result.stdout)
 
     def test_new_file(self):
         self.assertEqual(self.run_gate(self.report(file="b.php")).returncode, 1)
