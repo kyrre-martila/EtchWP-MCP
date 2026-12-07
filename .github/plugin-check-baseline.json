@@ -1,6 +1,6 @@
 {
   "pluginCheckVersion": "2.2.0",
-  "sourceRun": 47854558483,
+  "sourceRun": 47865689636,
   "counts": {
     "etchwp-mcp.php|WARNING|trademarked_term": 2,
     "etchwp-mcp.php|WARNING|WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound": 1,
@@ -15,15 +15,6 @@
     "includes/LibraryAbilities.php|WARNING|WordPress.DB.SlowDBQuery.slow_db_query_meta_key": 1,
     "includes/LibraryAbilities.php|WARNING|WordPress.DB.SlowDBQuery.slow_db_query_meta_value": 1,
     "includes/LibraryAbilities.php|WARNING|WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.curl_curl_close": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.curl_curl_exec": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.curl_curl_getinfo": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.curl_curl_init": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.curl_curl_setopt_array": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.file_system_operations_fclose": 2,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.file_system_operations_fopen": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.file_system_operations_fwrite": 1,
-    "includes/MediaAbilities.php|ERROR|WordPress.WP.AlternativeFunctions.unlink_unlink": 2,
     "includes/MutationGuard.php|WARNING|WordPress.DB.DirectDatabaseQuery.DirectQuery": 6,
     "includes/MutationGuard.php|WARNING|WordPress.DB.DirectDatabaseQuery.NoCaching": 6,
     "includes/NavigationAbilities.php|WARNING|WordPress.DB.DirectDatabaseQuery.DirectQuery": 1,
