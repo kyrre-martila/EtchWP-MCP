@@ -219,6 +219,7 @@ final class DynamicAbilities
         $scanned = 0;
         $last = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded fresh raw content scan before loop removal.
             $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Loop reference scan failed.');
