@@ -20,7 +20,7 @@ foreach (['components' => 'wp_block', 'templates' => 'wp_template'] as $kind => 
     register_rest_route('etch-api', '/' . $kind . '/(?P<id>\d+)', [
         'methods' => 'DELETE',
         'permission_callback' => static fn(): bool => current_user_can('edit_theme_options'),
-        'callback' => static fn(): WP_Error => new WP_Error('unexpected_dispatch', 'Fixture route must not be dispatched.'),
+        'callback' => static fn(WP_REST_Request $request): WP_REST_Response => new WP_REST_Response(['deleted' => (bool) wp_delete_post((int) $request['id'], true)]),
     ]);
     $id = wp_insert_post(['post_type' => $type, 'post_status' => 'publish', 'post_title' => 'Purge fixture', 'post_name' => 'purge-fixture']);
     if ($kind === 'components') {
@@ -31,6 +31,10 @@ foreach (['components' => 'wp_block', 'templates' => 'wp_template'] as $kind => 
     $ability = wp_get_ability('etchwp-mcp/manage-library');
     $args = ['kind' => $kind, 'id' => $id, 'action' => 'purge', 'acknowledge_global_effect' => true, 'acknowledge_permanent_deletion' => true, 'expected_revision' => \EtchWpMcp\LibraryAbilities::revision($kind, $id)];
     purgeCheck(is_wp_error($ability->execute($args)) && get_post_status($id) === 'publish', "$kind active record protected");
+    $active = array_replace($args, ['action' => 'delete']);
+    purgeCheck(is_wp_error($ability->execute(array_replace($active, ['acknowledge_permanent_deletion' => false]))) && get_post_status($id) === 'publish', "$kind delete requires acknowledgement");
+    $preview = $ability->execute($active + ['dry_run' => true]);
+    purgeCheck(!is_wp_error($preview) && !$preview['changed'] && get_post_status($id) === 'publish', "$kind delete preview preserves record");
     wp_trash_post($id);
     $args['expected_revision'] = \EtchWpMcp\LibraryAbilities::revision($kind, $id);
     purgeCheck(is_wp_error($ability->execute(array_replace($args, ['acknowledge_permanent_deletion' => false]))), "$kind explicit acknowledgement required");
