@@ -133,6 +133,22 @@ $html = do_blocks(get_post($page['id'])->post_content);
 resourceCheck(str_contains($html, 'Youth home match') && str_contains($html, '15.12.2026') && str_contains($html, 'Community sponsor') && str_contains($html, 'Our community club') && str_contains($html, 'wp-block-navigation'), 'Native sports website renders CMS relationships, nested loops, dates, media and reusable navigation layouts together');
 $navDelete = wp_get_ability('etchwp-mcp/manage-navigation')->execute(['action' => 'trash', 'id' => $nav['id'], 'expected_revision' => $nav['revision'], 'acknowledge_global_effect' => true]);
 resourceCheck(is_wp_error($navDelete), 'Referenced native navigation cannot be trashed');
+
+$purgeNav = resourceCall('manage-navigation', ['action' => 'create', 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Purge navigation', 'blocks' => [resourceBlock('core/navigation-link', ['label' => 'Home', 'url' => home_url('/')])]]]);
+$navArgs = ['id' => $purgeNav['id'], 'acknowledge_global_effect' => true];
+$navAbility = wp_get_ability('etchwp-mcp/manage-navigation');
+$trashedNav = resourceCall('manage-navigation', $navArgs + ['action' => 'trash', 'expected_revision' => $purgeNav['revision']]);
+$navState = resourceCall('inspect-navigation', ['id' => $purgeNav['id']]);
+$navPurgeArgs = $navArgs + ['action' => 'purge', 'expected_revision' => $navState['revision']];
+resourceCheck(is_wp_error($navAbility->execute($navPurgeArgs)), 'Navigation purge requires explicit acknowledgement');
+$navPurgeArgs['acknowledge_permanent_deletion'] = true;
+$navPreview = $navAbility->execute($navPurgeArgs + ['dry_run' => true]);
+resourceCheck(!is_wp_error($navPreview) && !$navPreview['changed'] && get_post_status($purgeNav['id']) === 'trash', 'Navigation purge preview preserves record');
+$navList = resourceCall('inspect-navigation', ['status' => 'trash', 'search' => 'Purge navigation']);
+resourceCheck(in_array($purgeNav['id'], array_column($navList['items'], 'id'), true), 'Trashed navigation is discoverable');
+$navPurged = $navAbility->execute($navPurgeArgs);
+resourceCheck(!is_wp_error($navPurged) && !get_post($purgeNav['id']) && isset($navPurged['snapshot_id']), 'Navigation purge permanently deletes record with snapshot');
+
 foreach (['single-sport_team', 'archive-sport_match'] as $slug) {
     $template = resourceCall('manage-library', ['kind' => 'templates', 'action' => 'create', 'acknowledge_global_effect' => true, 'fields' => ['name' => $slug, 'slug' => $slug, 'blocks' => $tree]]);
     resourceCheck(get_block_template(get_stylesheet() . '//' . $slug, 'wp_template') !== null, 'Native sports single/archive templates resolve through WordPress hierarchy');
