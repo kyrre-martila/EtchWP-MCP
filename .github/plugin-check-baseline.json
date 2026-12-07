@@ -1,6 +1,6 @@
 {
   "pluginCheckVersion": "2.2.0",
-  "sourceRun": 47870699439,
+  "sourceRun": 47889416144,
   "counts": {
     "etchwp-mcp.php|WARNING|trademarked_term": 2,
     "etchwp-mcp.php|WARNING|WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound": 1,
@@ -20,15 +20,8 @@
     "includes/NavigationAbilities.php|WARNING|WordPress.DB.DirectDatabaseQuery.DirectQuery": 1,
     "includes/NavigationAbilities.php|WARNING|WordPress.DB.DirectDatabaseQuery.NoCaching": 1,
     "includes/OAuth.php|WARNING|WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound": 1,
-    "includes/OAuth.php|WARNING|WordPress.Security.NonceVerification.Recommended": 3,
-    "includes/OAuth.php|WARNING|WordPress.Security.SafeRedirect.wp_redirect_wp_redirect": 1,
-    "includes/OAuth.php|WARNING|WordPress.Security.ValidatedSanitizedInput.InputNotSanitized": 7,
-    "includes/OAuth.php|WARNING|WordPress.Security.ValidatedSanitizedInput.MissingUnslash": 6,
     "includes/OAuthAdmin.php|WARNING|WordPress.DB.DirectDatabaseQuery.DirectQuery": 4,
     "includes/OAuthAdmin.php|WARNING|WordPress.DB.DirectDatabaseQuery.NoCaching": 4,
-    "includes/OAuthAdmin.php|WARNING|WordPress.Security.NonceVerification.Recommended": 1,
-    "includes/OAuthAdmin.php|WARNING|WordPress.Security.ValidatedSanitizedInput.InputNotSanitized": 4,
-    "includes/OAuthAdmin.php|WARNING|WordPress.Security.ValidatedSanitizedInput.MissingUnslash": 2,
     "includes/OAuthStore.php|WARNING|WordPress.DB.DirectDatabaseQuery.DirectQuery": 9,
     "includes/OAuthStore.php|WARNING|WordPress.DB.DirectDatabaseQuery.NoCaching": 8,
     "includes/PublicFields.php|WARNING|WordPress.DB.DirectDatabaseQuery.DirectQuery": 1,
