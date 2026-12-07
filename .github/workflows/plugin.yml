@@ -43,6 +43,27 @@ jobs:
           if-no-files-found: error
 
 
+  plugin-check:
+    needs: test-and-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: etchwp-mcp
+          path: dist
+      - name: Verify and unpack installation ZIP
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          unzip -tq dist/etchwp-mcp.zip
+          unzip -q dist/etchwp-mcp.zip -d scan
+      - name: Scan packaged plugin
+        uses: WordPress/plugin-check-action@1d255c96b363ed3f29bd6af322a3394229032d42
+        with:
+          build-dir: scan/etchwp-mcp
+          repo-token: ''
+          strict: 'false'
+
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     needs: test-and-build
