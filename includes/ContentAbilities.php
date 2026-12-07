@@ -461,7 +461,7 @@ final class ContentAbilities
         $normalized = [];
         foreach ($values as $key => $value) {
             if (!current_user_can('edit_post_meta', $postId, $key)) {
-                throw new InvalidArgumentException('Native metadata authorization denied field ' . $key . '.');
+                throw new InvalidArgumentException('Native metadata authorization denied field ' . $key . '.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
             $field = $definitions[$key] ?? null;
             if (!$field) {
@@ -490,7 +490,7 @@ final class ContentAbilities
             }
             // Clearing remains possible for drafts and recovery; validate nonempty authored inputs.
             if ($raw !== '' && $native->validate($raw)) {
-                throw new InvalidArgumentException('Native field validation rejected the authored value: ' . $key . '.');
+                throw new InvalidArgumentException('Native field validation rejected the authored value: ' . $key . '.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
             $normalized[$key] = $native->sanitize_value($value);
             if ($value !== null && $value !== '' && $normalized[$key] === null) {
