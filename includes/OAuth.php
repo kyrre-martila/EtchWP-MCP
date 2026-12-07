@@ -68,7 +68,7 @@ final class OAuth
         return is_ssl() && wp_parse_url(self::issuer(), PHP_URL_SCHEME) === 'https' &&
             wp_parse_url(self::resource(), PHP_URL_SCHEME) === 'https' &&
             wp_parse_url(admin_url(), PHP_URL_SCHEME) === 'https' && !Dependencies::mcpIssues() &&
-            (bool) apply_filters('mcp_adapter_create_default_server', true);
+            (bool) apply_filters('mcp_adapter_create_default_server', true); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Upstream MCP Adapter filter name is an external contract.
     }
 
     public static function response(array $data, int $status = 200): WP_REST_Response
