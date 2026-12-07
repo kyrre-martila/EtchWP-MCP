@@ -141,7 +141,7 @@ final class CoreSettings
         $catalogue = self::catalogue();
         foreach ($fields as $key => $value) {
             if (!isset($catalogue['schema'][$key]) || $value !== null && is_wp_error(rest_validate_value_from_schema($value, $catalogue['schema'][$key]))) {
-                throw new InvalidArgumentException('Native schema or ownership validation failed for setting: ' . $key . '.');
+                throw new InvalidArgumentException('Native schema or ownership validation failed for setting: ' . $key . '.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
         }
         $prepared = NativeResource::prepare('POST', self::ROUTE, $fields);
@@ -194,7 +194,7 @@ final class CoreSettings
             }
             $value = $value === null ? null : rest_sanitize_value_from_schema($value, $catalogue['schema'][$key]);
             if (is_wp_error($value) || !array_key_exists($key, $actual['document']) || $actual['document'][$key] !== $value) {
-                throw new InvalidArgumentException('Native setting persistence verification failed: ' . $key . '.');
+                throw new InvalidArgumentException('Native setting persistence verification failed: ' . $key . '.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
         }
     }

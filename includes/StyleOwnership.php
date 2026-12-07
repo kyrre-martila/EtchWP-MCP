@@ -33,12 +33,12 @@ final class StyleOwnership
             // These static parsers inspect strings without loading/writing the ACSS inventory.
             foreach (Generated_Inventory::parse_classes($css) as $class) {
                 if (isset($classes[$class])) {
-                    throw new InvalidArgumentException('Automatic.css owns class ' . $class . '. Reuse it on page elements; do not redefine it in native CSS.');
+                    throw new InvalidArgumentException('Automatic.css owns class ' . $class . '. Reuse it on page elements; do not redefine it in native CSS.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
                 }
             }
             foreach (Generated_Inventory::parse_variables($css) as $variable) {
                 if (isset($variables[$variable])) {
-                    throw new InvalidArgumentException('Automatic.css owns --' . $variable . '. Use var(--' . $variable . ') without redefining it. Use manage-acss for native framework configuration.');
+                    throw new InvalidArgumentException('Automatic.css owns --' . $variable . '. Use var(--' . $variable . ') without redefining it. Use manage-acss for native framework configuration.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
                 }
             }
         }
@@ -55,7 +55,7 @@ final class StyleOwnership
         $key = get_current_blog_id();
         if (isset(self::$cache[$key])) {
             if (self::$cache[$key] instanceof \Throwable) {
-                throw new InvalidArgumentException(self::$cache[$key]->getMessage());
+                throw new InvalidArgumentException(self::$cache[$key]->getMessage()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
             return self::$cache[$key];
         }

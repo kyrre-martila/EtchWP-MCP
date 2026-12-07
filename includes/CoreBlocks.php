@@ -62,7 +62,7 @@ final class CoreBlocks
             }
             $valid = rest_validate_value_from_schema($value, $schema[$key], 'attrs.' . $key);
             if (is_wp_error($valid)) {
-                throw new InvalidArgumentException('Native core block attribute validation failed: ' . $valid->get_error_message());
+                throw new InvalidArgumentException('Native core block attribute validation failed: ' . $valid->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
         }
         foreach (['id', 'mediaId', 'backgroundId'] as $key) {

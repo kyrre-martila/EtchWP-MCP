@@ -84,7 +84,7 @@ final class NativeResource
     public static function expect(mixed $state, array $input): void
     {
         if (!hash_equals(self::revision($state), $input['expected_revision'] ?? '')) {
-            throw new NativeRevisionConflict(self::revision($state));
+            throw new NativeRevisionConflict(self::revision($state)); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Revision fingerprint is structured conflict data, not HTML output.
         }
     }
 
@@ -117,7 +117,7 @@ final class NativeResource
                 $valid = $request->has_valid_params();
                 $sanitized = $request->sanitize_params();
                 if (is_wp_error($valid) || is_wp_error($sanitized)) {
-                    throw new InvalidArgumentException('Native request validation failed: ' . (is_wp_error($valid) ? $valid : $sanitized)->get_error_message());
+                    throw new InvalidArgumentException('Native request validation failed: ' . (is_wp_error($valid) ? $valid : $sanitized)->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
                 }
                 $allowed = isset($handler['permission_callback']) ? call_user_func($handler['permission_callback'], $request) : false;
                 if (is_wp_error($allowed) || $allowed === false || $allowed === null) {
@@ -126,7 +126,7 @@ final class NativeResource
                 return $request;
             }
         }
-        throw new InvalidArgumentException('Required native route/method is unavailable: ' . $method . ' ' . $route . '. Other resources remain available.');
+        throw new InvalidArgumentException('Required native route/method is unavailable: ' . $method . ' ' . $route . '. Other resources remain available.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
     }
 
     public static function verifyController(string $route, string $method, object $controller, ?string $callbackMethod = null): void
@@ -157,7 +157,7 @@ final class NativeResource
         $response = rest_do_request($request);
         if (is_wp_error($response) || $response->is_error()) {
             $data = is_wp_error($response) ? $response->get_error_message() : ($response->get_data()['message'] ?? 'Native operation failed.');
-            throw new InvalidArgumentException($data);
+            throw new InvalidArgumentException($data); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
         }
         return $response->get_data();
     }
