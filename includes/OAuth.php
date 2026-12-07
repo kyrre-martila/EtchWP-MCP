@@ -312,7 +312,7 @@ final class OAuth
     private static function consentFailure(string $reason, int $status = 403): never
     {
         header('X-EtchWP-OAuth-Reason: ' . $reason);
-        wp_die('OAuth consent failed (' . $reason . '). Start a new authorization request.', '', ['response' => $status]);
+        wp_die(esc_html('OAuth consent failed (' . $reason . '). Start a new authorization request.'), '', ['response' => (int) $status]);
         exit;
     }
 
