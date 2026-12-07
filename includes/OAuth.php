@@ -28,8 +28,8 @@ final class OAuth
     /** OAuth client Basic credentials are not WordPress Application Passwords. */
     public static function applicationPasswordRequest(bool $isApi): bool
     {
-        $path = wp_parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
-        $route = isset($_GET['rest_route']) && is_string($_GET['rest_route']) ? wp_unslash($_GET['rest_route']) : '';
+        $path = wp_parse_url(wp_unslash($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Parsed path is used only for exact endpoint matching, never output or persistence.
+        $route = isset($_GET['rest_route']) && is_string($_GET['rest_route']) ? wp_unslash($_GET['rest_route']) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only protocol routing; exact comparison against fixed endpoint names.
         foreach (['token', 'revoke'] as $name) {
             if (
                 $route === '/' . self::NS . '/' . $name ||
@@ -131,7 +131,7 @@ final class OAuth
 
     public static function discovery(): void
     {
-        $path = wp_parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        $path = wp_parse_url(wp_unslash($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Parsed path is used only for exact endpoint matching, never output or persistence.
         $base = wp_parse_url(self::issuer(), PHP_URL_PATH) ?: '';
         $resourcePath = wp_parse_url(self::resource(), PHP_URL_PATH);
         $paths = [
@@ -145,7 +145,7 @@ final class OAuth
         }
         nocache_headers();
         header('Referrer-Policy: no-referrer');
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+        if ((wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) !== 'GET') { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact HTTP method comparison; no output or persistence.
             header('Allow: GET');
             wp_send_json(['error' => 'invalid_request'], 405);
         }
@@ -225,7 +225,7 @@ final class OAuth
     public static function registrationBudget(bool $creation): bool
     {
         // REMOTE_ADDR is the actual peer. Proxies may share a budget; never trust arbitrary forwarding headers.
-        $peer = hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), wp_salt('auth'));
+        $peer = hash_hmac('sha256', (string) wp_unslash($_SERVER['REMOTE_ADDR'] ?? 'unknown'), wp_salt('auth')); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Server peer address is used only as HMAC input, not as SQL or output.
         if (!$creation) {
             return OAuthStore::budget('register-requests', 600, 60) &&
                 OAuthStore::budget('register-peer:' . $peer, 60, 60);
@@ -325,7 +325,7 @@ final class OAuth
         if (!self::enabled()) {
             wp_die('OAuth requires supported dependencies and canonical HTTPS URLs.', '', ['response' => 503]);
         }
-        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if ((wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) === 'POST') { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact HTTP method comparison; no output or persistence.
             $p = wp_unslash($_POST);
             $pending = self::string($p, 'pending');
             $data = OAuthStore::get($pending, 'consent');
@@ -367,11 +367,12 @@ final class OAuth
                 $query['error'] = 'access_denied';
             }
             // External redirect is permitted only after exact registered URI validation.
+            // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- Exact registered HTTPS callback revalidated above; external OAuth clients require cross-origin redirect.
             wp_redirect($data['redirect_uri'] . (str_contains($data['redirect_uri'], '?') ? '&' : '?') .
                 http_build_query($query, '', '&', PHP_QUERY_RFC3986), 303, 'Etch WP MCP');
             exit;
         }
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+        if ((wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) !== 'GET') { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact HTTP method comparison; no output or persistence.
             wp_die('Method not allowed.', '', ['response' => 405]);
         }
         $data = self::authorization(wp_unslash($_GET));
