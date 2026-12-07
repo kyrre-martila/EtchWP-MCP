@@ -238,7 +238,7 @@ final class AcssAbilities
     {
         foreach ($patch as $id => $value) {
             if (!isset($schema[$id]) || ($schema[$id]['type'] ?? '') === 'hidden') {
-                throw new InvalidArgumentException('Unknown or internal ACSS setting: ' . $id);
+                throw new InvalidArgumentException('Unknown or internal ACSS setting: ' . $id); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
             if (!is_null($value) && !is_scalar($value) || is_string($value) && strlen($value) > 262144) {
                 throw new InvalidArgumentException('Supported ACSS settings use bounded scalar values.');
