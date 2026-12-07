@@ -17,21 +17,21 @@ final class LibraryAbilities
             'id' => ['type' => 'integer', 'minimum' => 1], 'page' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10000],
             'search' => ['type' => 'string', 'maxLength' => 200],
             'mode' => ['type' => 'string', 'enum' => ['document', 'usage', 'raw']],
-            'action' => ['type' => 'string', 'enum' => ['create', 'update', 'edit', 'duplicate', 'delete', 'restore', 'assign', 'unassign']],
+            'action' => ['type' => 'string', 'enum' => ['create', 'update', 'edit', 'duplicate', 'delete', 'purge', 'restore', 'assign', 'unassign']],
             'expected_revision' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$'],
             'fields' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string', 'maxLength' => 200], 'description' => ['type' => 'string', 'maxLength' => 2000],
                 'key' => ['type' => 'string', 'maxLength' => 100], 'slug' => ['type' => 'string', 'maxLength' => 200],
                 'blocks' => ['type' => 'array', 'items' => ['type' => 'object'], 'maxItems' => 2000],
                 'properties' => ['type' => 'array', 'maxItems' => 100, 'items' => ['type' => 'object']]], 'additionalProperties' => false],
             'operations' => ['type' => 'array', 'maxItems' => 100, 'items' => ['type' => 'object']],
-            'dry_run' => ['type' => 'boolean'], 'acknowledge_hierarchy_effect' => ['type' => 'boolean'], 'acknowledge_global_effect' => ['type' => 'boolean'],
+            'acknowledge_permanent_deletion' => ['type' => 'boolean'], 'dry_run' => ['type' => 'boolean'], 'acknowledge_hierarchy_effect' => ['type' => 'boolean'], 'acknowledge_global_effect' => ['type' => 'boolean'],
             'snapshot_id' => ['type' => 'string', 'maxLength' => 64], 'page_id' => ['type' => 'integer', 'minimum' => 1],
             'expected_page_revision' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$']];
         foreach (['inspect-library', 'manage-library'] as $name) {
             $read = $name === 'inspect-library';
             $allowed = $read ? array_intersect_key($properties, array_flip(['kind', 'id', 'page', 'search', 'mode', 'expected_revision'])) : $properties;
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
-                'description' => $read ? 'Inspect authorized native component/template records, complete paginated raw JSON, revisions and usage without importing theme templates.' : 'Manage native components/templates and page assignments. Deletion uses WordPress trash; restore preserves IDs until trash is emptied. Required revision/global acknowledgement; hierarchy deletion/slug changes also need acknowledge_hierarchy_effect after inspecting effects. Dry-run and bounded snapshots; see guide.',
+                'description' => $read ? 'Inspect authorized native component/template records, complete paginated raw JSON, revisions and usage without importing theme templates.' : 'Manage native components/templates and page assignments. Deletion uses WordPress trash; purge permanently deletes trashed records with acknowledge_permanent_deletion:true; restore preserves IDs until trash is emptied. Required revision/global acknowledgement; hierarchy deletion/slug changes also need acknowledge_hierarchy_effect after inspecting effects. Dry-run and bounded snapshots; see guide.',
                 'input_schema' => ['type' => 'object', 'properties' => $allowed, 'required' => $read ? ['kind'] : ['kind', 'action'], 'additionalProperties' => false],
                 'output_schema' => ['type' => 'object'], 'permission_callback' => [self::class, $read ? 'canRead' : 'canWrite'],
                 'execute_callback' => [self::class, $read ? 'inspect' : 'manage'],
@@ -138,14 +138,15 @@ final class LibraryAbilities
         $target = get_post($id);
         $found = [];
         if ($kind === 'templates') {
-            $ids = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE m.meta_key='_wp_page_template' AND BINARY m.meta_value=BINARY %s AND p.post_type NOT IN ('revision','attachment') LIMIT 10001", $target->post_name));
+            $originalSlug = $target->post_status === 'trash' ? (string) get_post_meta($id, '_wp_desired_post_slug', true) : '';
+            $ids = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE m.meta_key='_wp_page_template' AND (BINARY m.meta_value=BINARY %s OR BINARY m.meta_value=BINARY %s) AND p.post_type NOT IN ('revision','attachment') LIMIT 10001", $target->post_name, $originalSlug !== '' ? $originalSlug : $target->post_name));
             if ($wpdb->last_error || count($ids) > 10000) {
                 throw new InvalidArgumentException('Template reference query failed or exceeds 10000 records.');
             }
             foreach ($ids as $postId) {
-                $found[] = ['post_id' => (int) $postId, 'certainty' => 'confirmed', 'reference' => 'explicit-template-assignment'];
+                $found[] = ['post_id' => (int) $postId, 'status' => get_post_status((int) $postId), 'certainty' => 'confirmed', 'reference' => 'explicit-template-assignment'];
             }
-            $effect = self::hierarchyEffect($target->post_name);
+            $effect = self::hierarchyEffect($originalSlug !== '' ? $originalSlug : $target->post_name);
             if ($effect !== null) {
                 $found[] = $effect;
             }
@@ -155,7 +156,7 @@ final class LibraryAbilities
         $bytes = 0;
         $scanned = 0;
         do {
-            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID, post_content FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $offset));
+            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID, post_content, post_status FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $offset));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Reference query failed.');
             }
@@ -171,7 +172,7 @@ final class LibraryAbilities
                 $refs = [];
                 self::references(parse_blocks($post->post_content), $refs);
                 if (in_array($id, $refs, true)) {
-                    $found[] = ['post_id' => (int) $post->ID, 'certainty' => 'confirmed', 'reference' => $kind === 'components' ? 'component-instance' : 'explicit-template-assignment'];
+                    $found[] = ['post_id' => (int) $post->ID, 'status' => $post->post_status, 'certainty' => 'confirmed', 'reference' => $kind === 'components' ? 'component-instance' : 'explicit-template-assignment'];
                 }
             }
         } while (count($posts) === 100);
@@ -246,8 +247,13 @@ final class LibraryAbilities
                 return self::conflict(self::revision($kind, $post->ID));
             }
             $before = $post ? self::data($kind, $post) : null;
+            $purge = $action === 'purge';
+            if ($purge && (!$post || $post->post_status !== 'trash' || empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run']))) {
+                throw new InvalidArgumentException('Purge requires a trashed record and acknowledge_permanent_deletion:true.');
+            }
+            $deleting = $action === 'delete' || $purge;
             $untrash = $post && $post->post_status === 'trash' && $action === 'restore';
-            if ($post && $post->post_status === 'trash' && !$untrash) {
+            if ($post && $post->post_status === 'trash' && !$untrash && !$purge) {
                 throw new InvalidArgumentException('Restore the trashed definition before editing or assigning it.');
             }
             if ($action === 'delete' && (!defined('EMPTY_TRASH_DAYS') || !EMPTY_TRASH_DAYS)) {
@@ -260,7 +266,7 @@ final class LibraryAbilities
                 return self::assign($input, $post);
             }
             $fields = $recreateFields ?? ($input['fields'] ?? []);
-            if (($action === 'delete' || $untrash) && $fields) {
+            if (($deleting || $untrash) && ($fields || !empty($input['operations']))) {
                 throw new InvalidArgumentException('Trash/restore does not accept field edits; edit the restored definition separately.');
             }
             $restoreStatus = $untrash ? get_post_meta($post->ID, '_wp_trash_meta_status', true) : null;
@@ -323,7 +329,7 @@ final class LibraryAbilities
             if (!current_user_can('unfiltered_html') && wp_kses_post(serialize_blocks($blocks)) !== serialize_blocks($blocks)) {
                 throw new InvalidArgumentException('Native HTML filtering would change this library content; save refused.');
             }
-            if ($action !== 'delete') {
+            if (!$deleting) {
                 DynamicPolicy::document($blocks, $kind === 'templates' ? DynamicPolicy::sourceType($fields['slug'] ?? $restoreSlug ?? $post->post_name ?? '') : '');
                 if ($kind === 'components') {
                     DynamicPolicy::propertyValues($fields['properties'] ?? ($before['properties'] ?? []), [], '');
@@ -348,7 +354,7 @@ final class LibraryAbilities
                 throw new InvalidArgumentException('Creating a component requires a key.');
             }
             $effects = [];
-            $protectReferences = $post && $action !== 'duplicate' && ((isset($fields['key']) && $fields['key'] !== $before['key']) || $action === 'delete' || isset($fields['properties']) && $fields['properties'] !== $before['properties'] || isset($fields['slug']) && $fields['slug'] !== $before['slug']);
+            $protectReferences = $post && $action !== 'duplicate' && ((isset($fields['key']) && $fields['key'] !== $before['key']) || $deleting || isset($fields['properties']) && $fields['properties'] !== $before['properties'] || isset($fields['slug']) && $fields['slug'] !== $before['slug']);
             if ($protectReferences) {
                 $effects = self::usage($kind, $post->ID);
                 if ($kind === 'templates' && isset($fields['slug']) && $fields['slug'] !== $before['slug']) {
@@ -365,10 +371,10 @@ final class LibraryAbilities
                     return new WP_Error('etchwp_mcp_template_hierarchy_effect', 'Inspect potential hierarchy consumers and set acknowledge_hierarchy_effect:true to proceed.', ['effects' => $effects]);
                 }
             }
-            if (($action === 'delete' || $untrash) && !current_user_can('delete_post', $post->ID)) {
+            if (($deleting || $untrash) && !current_user_can('delete_post', $post->ID)) {
                 throw new InvalidArgumentException('Native object deletion denied.');
             }
-            $method = $action === 'delete' ? 'DELETE' : (($action === 'create' || $action === 'duplicate') ? 'POST' : 'PUT');
+            $method = $deleting ? 'DELETE' : (($action === 'create' || $action === 'duplicate') ? 'POST' : 'PUT');
             $route = '/etch-api/' . $kind . ($method === 'POST' ? '' : '/' . $post->ID);
             $request = new WP_REST_Request($method, $route);
             $request->set_url_params(['id' => (string) ($post->ID ?? 0)]);
@@ -409,6 +415,13 @@ final class LibraryAbilities
             }
             MutationGuard::check();
             $dispatched = true;
+            if ($purge) {
+                $saved = wp_delete_post($post->ID, true);
+                if (!$saved || get_post($post->ID)) {
+                    return new WP_Error('etchwp_mcp_purge_failed', 'Permanent deletion could not be verified; inspect before retrying.', ['snapshot_id' => $snapshotId]);
+                }
+                return ['id' => $post->ID, 'changed' => true, 'summary' => 'purge', 'deletion' => 'permanent', 'revision' => null, 'previous_revision' => $input['expected_revision'], 'snapshot_id' => $snapshotId, 'effects' => $effects, 'recovery' => 'Snapshot recreation uses a new ID; reconcile consumers.'];
+            }
             if ($action === 'delete') {
                 $saved = wp_trash_post($post->ID);
                 $response = $saved && get_post_status($post->ID) === 'trash' ? new \WP_REST_Response(['id' => $post->ID]) : new WP_Error('etchwp_mcp_trash_failed', 'Native WordPress trash failed.');

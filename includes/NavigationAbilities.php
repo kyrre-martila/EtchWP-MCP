@@ -12,7 +12,7 @@ final class NavigationAbilities
 {
     public static function register(): void
     {
-        NativeResource::register('navigation', NativeResource::common() + ['menu' => ['type' => 'integer', 'minimum' => 1], 'kind' => ['type' => 'string', 'enum' => ['blocks', 'classic-menus', 'classic-items', 'locations']]], 'Native WordPress block navigation records. Manage create/update/trash/restore using fields.name and fields.blocks with core/navigation-link/submenu blocks. Insert core/navigation attrs.ref into an Etch header. Use kind classic-menus/classic-items for native classic menu lifecycle and kind locations for discovery. Assign theme locations through classic-menus fields.locations.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canUse']);
+        NativeResource::register('navigation', NativeResource::common() + ['acknowledge_permanent_deletion' => ['type' => 'boolean'], 'status' => ['type' => 'string', 'enum' => ['publish', 'draft', 'private', 'trash']], 'menu' => ['type' => 'integer', 'minimum' => 1], 'kind' => ['type' => 'string', 'enum' => ['blocks', 'classic-menus', 'classic-items', 'locations']]], 'Native WordPress block navigation records. Manage create/update/trash/restore/purge (trashed records only; explicit permanent deletion acknowledgement) using fields.name and fields.blocks with core/navigation-link/submenu blocks. Insert core/navigation attrs.ref into an Etch header. Use kind classic-menus/classic-items for native classic menu lifecycle and kind locations for discovery. Assign theme locations through classic-menus fields.locations.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canUse']);
     }
 
     public static function canUse(mixed $input): bool
@@ -83,15 +83,21 @@ final class NavigationAbilities
             if (($input['kind'] ?? 'blocks') !== 'blocks') {
                 return ClassicNavigation::inspect($input);
             }
-            if (!in_array($input['mode'] ?? 'document', ['document', 'raw'], true)) {
-                throw new InvalidArgumentException('Block navigation inspection modes are document and raw.');
+            if (!in_array($input['mode'] ?? 'document', ['document', 'raw', 'usage'], true)) {
+                throw new InvalidArgumentException('Block navigation inspection modes are document, raw and usage.');
             }
             if (!isset($input['id'])) {
-                return NativeResource::collection('/wp/v2/navigation', $input);
+                return NativeResource::collection('/wp/v2/navigation', $input, isset($input['status']) ? ['status' => $input['status']] : []);
             }
             $state = NativeResource::request('GET', '/wp/v2/navigation/' . $input['id'], ['context' => 'edit']);
             if (isset($input['expected_revision'])) {
                 NativeResource::expect($state, $input);
+            }
+            if (($input['mode'] ?? '') === 'usage') {
+                if (!current_user_can('edit_theme_options')) {
+                    throw new InvalidArgumentException('Navigation usage requires global permissions.');
+                }
+                return ['id' => $input['id'], 'revision' => NativeResource::revision($state), 'items' => self::usage((int) $input['id'])];
             }
             return NativeResource::document($state, $input);
         } catch (\Throwable $error) {
@@ -112,13 +118,17 @@ final class NavigationAbilities
                 throw new InvalidArgumentException('Navigation mutations require native global permissions and acknowledgement.');
             }
             $action = $input['action'] ?? '';
-            if (!in_array($action, ['create', 'update', 'trash', 'restore'], true)) {
-                throw new InvalidArgumentException('Navigation actions: create/update/trash/restore.');
+            if (!in_array($action, ['create', 'update', 'trash', 'restore', 'purge'], true)) {
+                throw new InvalidArgumentException('Navigation actions: create/update/trash/restore/purge.');
             }
             $route = '/wp/v2/navigation';
             $before = $action === 'create' ? null : NativeResource::request('GET', $route . '/' . ($input['id'] ?? 0), ['context' => 'edit']);
             if ($before !== null) {
                 NativeResource::expect($before, $input);
+            }
+            $purge = $action === 'purge';
+            if ($purge && (($before['status'] ?? '') !== 'trash' || empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run']) || !empty($input['fields']) || isset($input['snapshot_id']))) {
+                throw new InvalidArgumentException('Purge requires a trashed navigation record, no field edits and acknowledge_permanent_deletion:true.');
             }
             $fields = $input['fields'] ?? [];
             if (array_diff(array_keys($fields), ['name', 'blocks'])) {
@@ -129,20 +139,26 @@ final class NavigationAbilities
                 $fields = ['name' => $old['title']['raw'], 'blocks' => parse_blocks($old['content']['raw'])];
             }
             $blocks = $fields['blocks'] ?? parse_blocks($before['content']['raw'] ?? '');
-            self::tree($blocks);
+            if (!$purge) {
+                self::tree($blocks);
+            }
             $name = $fields['name'] ?? $before['title']['raw'] ?? 'Navigation';
             if (!is_string($name) || sanitize_text_field($name) !== $name || strlen($name) > 200) {
                 throw new InvalidArgumentException('Navigation name must be plain text.');
             }
             $payload = ['title' => $name, 'content' => serialize_blocks($blocks), 'status' => 'publish'];
             $target = $route . ($action === 'create' ? '' : '/' . $input['id']);
-            $method = $action === 'trash' ? 'DELETE' : 'POST';
+            $method = ($action === 'trash' || $purge) ? 'DELETE' : 'POST';
             if ($action === 'trash') {
                 if (!EMPTY_TRASH_DAYS) {
                     throw new InvalidArgumentException('Native navigation trash is disabled; permanent deletion is refused.');
                 }
                 self::unused((int) $input['id']);
                 $payload = ['force' => false];
+            }
+            if ($purge) {
+                self::unused((int) $input['id']);
+                $payload = ['force' => true];
             }
             if ($action === 'restore' && ($before['status'] ?? '') === 'trash') {
                 $previous = get_post_meta($input['id'], '_wp_trash_meta_status', true);
@@ -159,11 +175,17 @@ final class NavigationAbilities
             if ($before) {
                 NativeResource::expect(NativeResource::request('GET', $target, ['context' => 'edit']), $input);
             }
-            if ($action === 'trash') {
+            if ($action === 'trash' || $purge) {
                 self::unused((int) $input['id']);
             }
             $dispatched = true;
             $after = NativeResource::request($method, $target, $payload);
+            if ($purge) {
+                if (get_post((int) $input['id'])) {
+                    throw new InvalidArgumentException('Permanent navigation deletion could not be verified.');
+                }
+                return ['id' => $input['id'], 'changed' => true, 'deletion' => 'permanent', 'revision' => null, 'previous_revision' => $input['expected_revision'], 'snapshot_id' => $snapshot, 'recovery' => 'Recreation requires a new ID; snapshot restore to the deleted ID is unavailable.'];
+            }
             return ['id' => $after['id'] ?? $input['id'], 'changed' => true, 'revision' => NativeResource::revision($after), 'snapshot_id' => $snapshot];
         } catch (\Throwable $error) {
             return NativeResource::failure($error, $snapshot, $dispatched);
@@ -172,23 +194,34 @@ final class NavigationAbilities
 
     private static function unused(int $id): void
     {
+        if (self::usage($id)) {
+            throw new InvalidArgumentException('Navigation has native block references; inspect mode:usage and migrate consumers before deletion.');
+        }
+    }
+
+    private static function usage(int $id): array
+    {
         global $wpdb;
+        $found = [];
         $last = 0;
         $bytes = 0;
         $scanned = 0;
-        $walk = static function (array $blocks, int $depth = 0) use (&$walk, $id): void {
+        $walk = static function (array $blocks, int $depth = 0) use (&$walk, $id): bool {
             if ($depth > 32) {
                 throw new InvalidArgumentException('Navigation reference nesting exceeds budget.');
             }
             foreach ($blocks as $block) {
                 if (($block['blockName'] ?? '') === 'core/navigation' && ($block['attrs']['ref'] ?? null) === $id) {
-                    throw new InvalidArgumentException('Navigation has native block references; migrate consumers before trashing.');
+                    return true;
                 }
-                $walk($block['innerBlocks'] ?? [], $depth + 1);
+                if ($walk($block['innerBlocks'] ?? [], $depth + 1)) {
+                    return true;
+                }
             }
+            return false;
         };
         do {
-            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
+            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content,post_status FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Navigation reference scan failed.');
             }
@@ -197,9 +230,12 @@ final class NavigationAbilities
                 if (($bytes += strlen($post->post_content)) > 16777216 || ++$scanned > 10000) {
                     throw new InvalidArgumentException('Navigation reference scan exceeds 16 MiB.');
                 }
-                $walk(parse_blocks($post->post_content));
+                if ($walk(parse_blocks($post->post_content))) {
+                    $found[] = ['post_id' => (int) $post->ID, 'status' => $post->post_status, 'reference' => 'core/navigation'];
+                }
             }
         } while (count($posts) === 100);
+        return $found;
     }
 
     public static function tree(array $blocks, int $depth = 0, ?int &$count = null): void

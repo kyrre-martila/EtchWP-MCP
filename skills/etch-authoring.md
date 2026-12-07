@@ -1006,3 +1006,7 @@ Use `inspect-settings` with `scope: "wordpress"` (and `mode: "schema"` for verif
 
 Failures can trigger best-effort native compensation that skips conflicting values; inspect its attempted/verified outcome before retrying. `mode: "snapshots"` lists the latest five recovery handles after interruption; restore selected settings using a fresh revision. No exact raw/cache/file rollback or visual acceptance is implied.
 
+
+## Explicit permanent deletion
+
+Library `delete` and block navigation `trash` remain reversible. Inspect library records (including trash) or list block navigation with `status: "trash"`. To permanently delete an already-trashed record, inspect its current revision, then use `action: "purge"`, `expected_revision`, `acknowledge_global_effect: true`, and `acknowledge_permanent_deletion: true`. Preview with `dry_run: true`; template hierarchy acknowledgement remains required where applicable. Active and trashed consumers must be reconciled before deletion. A successful purge returns a null revision and a recovery snapshot handle. Library snapshot recreation requires a new ID; navigation snapshot restore cannot recreate a deleted ID. Neither operation is a full backup. Ordinary posts and classic navigation are unchanged.
