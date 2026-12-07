@@ -5,7 +5,7 @@ mkdir -p dist
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/etchwp-mcp"
-cp -r etchwp-mcp.php includes skills LICENSE README.md "$stage/etchwp-mcp/"
+cp -r etchwp-mcp.php includes skills LICENSE README.md readme.txt "$stage/etchwp-mcp/"
 find "$stage/etchwp-mcp" -type d -exec chmod 755 {} +
 find "$stage/etchwp-mcp" -type f -exec chmod 644 {} +
 (cd "$stage" && zip -qr etchwp-mcp.zip etchwp-mcp)
