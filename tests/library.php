@@ -38,7 +38,7 @@ $edit = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'e
 libraryCheck(!is_wp_error($edit), 'Existing page editor inserts native component instance with properties and slots');
 $html = do_blocks(get_post($page['id'])->post_content);
 libraryCheck(str_contains($html, 'Sports club') && str_contains($html, 'Slot content'), 'Native renderer resolves component properties and slots');
-$denied = libraryCall('components', 'delete', ['id' => $ref, 'expected_revision' => $created['revision']]);
+$denied = libraryCall('components', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $ref, 'expected_revision' => $created['revision']]);
 libraryCheck(is_wp_error($denied), 'Referenced component cannot be deleted');
 $cycle = libraryCall('components', 'update', ['id' => $ref, 'expected_revision' => $created['revision'], 'fields' => ['blocks' => [$component]]]);
 libraryCheck(is_wp_error($cycle), 'Component graph cycles are rejected');
@@ -48,8 +48,8 @@ $updated = libraryCall('components', 'update', ['id' => $copy['id'], 'expected_r
 libraryCheck(!is_wp_error($updated) && isset($updated['snapshot_id']), 'Component updates retain recovery state');
 $restored = libraryCall('components', 'restore', ['id' => $copy['id'], 'expected_revision' => $updated['revision'], 'snapshot_id' => $updated['snapshot_id']]);
 libraryCheck(!is_wp_error($restored), 'Component recovery uses its native route');
-$deleted = libraryCall('components', 'delete', ['id' => $copy['id'], 'expected_revision' => $restored['revision']]);
-libraryCheck(!is_wp_error($deleted) && get_post_status($copy['id']) === 'trash', 'Unused component deletion uses reversible native WordPress trash');
+wp_trash_post($copy['id']); // Legacy trash fixture.
+$deleted = ['revision' => \EtchWpMcp\LibraryAbilities::revision('components', $copy['id'])];
 $template = libraryCall('templates', 'create', ['fields' => ['name' => 'Club single', 'slug' => 'single-club', 'blocks' => [$component, libraryBlock('core/post-content', [])]]]);
 if (is_wp_error($template)) {
     throw new RuntimeException($template->get_error_message());
@@ -58,7 +58,7 @@ libraryCheck(get_block_template(get_stylesheet() . '//single-club', 'wp_template
 libraryCheck(has_term(get_stylesheet(), 'wp_theme', $template['id']), 'Native template is associated with the current theme');
 $assigned = libraryCall('templates', 'assign', ['id' => $template['id'], 'expected_revision' => $template['revision'], 'page_id' => $page['id'], 'expected_page_revision' => $edit['revision']]);
 libraryCheck(!is_wp_error($assigned) && get_post_meta($page['id'], '_wp_page_template', true) === 'single-club', 'Core template assignment uses page fingerprint and native slug');
-$denied = libraryCall('templates', 'delete', ['id' => $template['id'], 'expected_revision' => $template['revision']]);
+$denied = libraryCall('templates', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $template['id'], 'expected_revision' => $template['revision']]);
 libraryCheck(is_wp_error($denied), 'Assigned templates are protected from deletion');
 $inspection = wp_get_ability('etchwp-mcp/inspect-library')->execute(['kind' => 'templates', 'id' => $template['id']]);
 libraryCheck(!is_wp_error($inspection) && isset($inspection['document']['blocks']), 'Native template inspection returns complete parsed blocks');
@@ -71,13 +71,13 @@ if (is_wp_error($templateCopy)) {
     throw new RuntimeException($templateCopy->get_error_code() . ': ' . $templateCopy->get_error_message() . ' ' . wp_json_encode($templateCopy->get_error_data()));
 }
 libraryCheck(!is_wp_error($templateCopy), 'Templates duplicate through native persistence and a distinct hierarchy slug');
-$deletedTemplate = libraryCall('templates', 'delete', ['id' => $templateCopy['id'], 'expected_revision' => $templateCopy['revision'], 'acknowledge_hierarchy_effect' => true]);
-libraryCheck(!is_wp_error($deletedTemplate), 'Unused native template deletion succeeds');
-$recreated = libraryCall('templates', 'restore', ['id' => $templateCopy['id'], 'expected_revision' => $deletedTemplate['revision']]);
+$deletedTemplate = libraryCall('templates', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $templateCopy['id'], 'expected_revision' => $templateCopy['revision'], 'acknowledge_hierarchy_effect' => true]);
+libraryCheck(!is_wp_error($deletedTemplate), 'Unused native template permanent deletion succeeds');
+$recreated = libraryCall('templates', 'restore', ['id' => $templateCopy['id'], 'expected_revision' => $templateCopy['revision'], 'snapshot_id' => $deletedTemplate['snapshot_id']]);
 if (is_wp_error($recreated)) {
     throw new RuntimeException($recreated->get_error_message());
 }
-libraryCheck(!is_wp_error($recreated) && $recreated['id'] === $templateCopy['id'], 'Native template untrash preserves the original ID and hierarchy slug');
+libraryCheck(!is_wp_error($recreated) && $recreated['id'] !== $templateCopy['id'], 'Native template snapshot recreation uses a new ID');
 
 $purgeArgs = ['id' => $copy['id'], 'expected_revision' => $deleted['revision']];
 libraryCheck(is_wp_error(libraryCall('components', 'purge', $purgeArgs)), 'Purge requires explicit irreversible acknowledgement');
@@ -92,9 +92,8 @@ wp_delete_post($consumer, true);
 $purged = libraryCall('components', 'purge', $purgeArgs);
 libraryCheck(!is_wp_error($purged) && !get_post($copy['id']) && isset($purged['snapshot_id']), 'Purge permanently removes unused component with snapshot');
 libraryCheck(is_wp_error(libraryCall('templates', 'purge', ['id' => $recreated['id'], 'expected_revision' => $recreated['revision'], 'acknowledge_permanent_deletion' => true])), 'Purge refuses active template');
-$trashAgain = libraryCall('templates', 'delete', ['id' => $recreated['id'], 'expected_revision' => $recreated['revision'], 'acknowledge_hierarchy_effect' => true]);
-libraryCheck(!is_wp_error($trashAgain), 'Restored template can be trashed again');
-$purgedTemplate = libraryCall('templates', 'purge', ['id' => $recreated['id'], 'expected_revision' => $trashAgain['revision'], 'acknowledge_hierarchy_effect' => true, 'acknowledge_permanent_deletion' => true]);
-libraryCheck(!is_wp_error($purgedTemplate) && !get_post($recreated['id']), 'Purge permanently removes trashed template');
+wp_trash_post($recreated['id']); // Legacy trash fixture.
+$purgedTemplate = libraryCall('templates', 'purge', ['id' => $recreated['id'], 'expected_revision' => \EtchWpMcp\LibraryAbilities::revision('templates', $recreated['id']), 'acknowledge_hierarchy_effect' => true, 'acknowledge_permanent_deletion' => true]);
+libraryCheck(!is_wp_error($purgedTemplate) && !get_post($recreated['id']), 'Purge permanently removes legacy trashed template');
 
 echo "Completed licensed library phase\n";

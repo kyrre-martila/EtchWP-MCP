@@ -31,7 +31,7 @@ final class LibraryAbilities
             $read = $name === 'inspect-library';
             $allowed = $read ? array_intersect_key($properties, array_flip(['kind', 'id', 'page', 'search', 'mode', 'expected_revision'])) : $properties;
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
-                'description' => $read ? 'Inspect authorized native component/template records, complete paginated raw JSON, revisions and usage without importing theme templates.' : 'Manage native components/templates and page assignments. Deletion uses WordPress trash; purge permanently deletes trashed records with acknowledge_permanent_deletion:true; restore preserves IDs until trash is emptied. Required revision/global acknowledgement; hierarchy deletion/slug changes also need acknowledge_hierarchy_effect after inspecting effects. Dry-run and bounded snapshots; see guide.',
+                'description' => $read ? 'Inspect authorized native component/template records, complete paginated raw JSON, revisions and usage without importing theme templates.' : 'Manage native components/templates and page assignments. Delete permanently removes native definitions with acknowledge_permanent_deletion:true; purge and untrash support legacy trashed records only. Snapshot recreation uses a new ID. Required revision/global acknowledgement; hierarchy deletion/slug changes also need acknowledge_hierarchy_effect after inspecting effects. Dry-run and bounded snapshots; see guide.',
                 'input_schema' => ['type' => 'object', 'properties' => $allowed, 'required' => $read ? ['kind'] : ['kind', 'action'], 'additionalProperties' => false],
                 'output_schema' => ['type' => 'object'], 'permission_callback' => [self::class, $read ? 'canRead' : 'canWrite'],
                 'execute_callback' => [self::class, $read ? 'inspect' : 'manage'],
@@ -256,9 +256,6 @@ final class LibraryAbilities
             if ($post && $post->post_status === 'trash' && !$untrash && !$purge) {
                 throw new InvalidArgumentException('Restore the trashed definition before editing or assigning it.');
             }
-            if ($action === 'delete' && (!defined('EMPTY_TRASH_DAYS') || !EMPTY_TRASH_DAYS)) {
-                throw new InvalidArgumentException('WordPress trash is disabled; irreversible native deletion is refused.');
-            }
             if ($before && strlen(wp_json_encode($before)) > 1048576) {
                 throw new InvalidArgumentException('Library recovery budget is 1 MiB per record; raw inspection remains available.');
             }
@@ -374,6 +371,9 @@ final class LibraryAbilities
             if (($deleting || $untrash) && !current_user_can('delete_post', $post->ID)) {
                 throw new InvalidArgumentException('Native object deletion denied.');
             }
+            if ($deleting && empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run'])) {
+                throw new InvalidArgumentException('Permanent deletion requires acknowledge_permanent_deletion:true.');
+            }
             $method = $deleting ? 'DELETE' : (($action === 'create' || $action === 'duplicate') ? 'POST' : 'PUT');
             $route = '/etch-api/' . $kind . ($method === 'POST' ? '' : '/' . $post->ID);
             $request = new WP_REST_Request($method, $route);
@@ -393,7 +393,7 @@ final class LibraryAbilities
                 return $error;
             }
             if (!empty($input['dry_run'])) {
-                return ['dry_run' => true, 'changed' => false, 'summary' => $action, 'revision' => $post ? self::revision($kind, $post->ID) : null, 'effects' => $effects, 'requires_hierarchy_acknowledgement' => (bool) $effects && empty($input['acknowledge_hierarchy_effect'])];
+                return ['dry_run' => true, 'changed' => false, 'summary' => $action, 'revision' => $post ? self::revision($kind, $post->ID) : null, 'effects' => $effects, 'requires_permanent_deletion_acknowledgement' => $deleting && empty($input['acknowledge_permanent_deletion']), 'requires_hierarchy_acknowledgement' => (bool) $effects && empty($input['acknowledge_hierarchy_effect'])];
             }
             if ($post && !hash_equals(self::revision($kind, $post->ID), $input['expected_revision'])) {
                 return self::conflict(self::revision($kind, $post->ID));
@@ -415,17 +415,14 @@ final class LibraryAbilities
             }
             MutationGuard::check();
             $dispatched = true;
-            if ($purge) {
-                $saved = wp_delete_post($post->ID, true);
-                if (!$saved || get_post($post->ID)) {
+            if ($deleting) {
+                $saved = $purge ? wp_delete_post($post->ID, true) : rest_do_request($request);
+                if (!$saved || is_wp_error($saved) || ($saved instanceof \WP_REST_Response && $saved->is_error()) || get_post($post->ID)) {
                     return new WP_Error('etchwp_mcp_purge_failed', 'Permanent deletion could not be verified; inspect before retrying.', ['snapshot_id' => $snapshotId]);
                 }
-                return ['id' => $post->ID, 'changed' => true, 'summary' => 'purge', 'deletion' => 'permanent', 'revision' => null, 'previous_revision' => $input['expected_revision'], 'snapshot_id' => $snapshotId, 'effects' => $effects, 'recovery' => 'Snapshot recreation uses a new ID; reconcile consumers.'];
+                return ['id' => $post->ID, 'changed' => true, 'summary' => $action, 'deletion' => 'permanent', 'revision' => null, 'previous_revision' => $input['expected_revision'], 'snapshot_id' => $snapshotId, 'effects' => $effects, 'recovery' => 'Snapshot recreation uses a new ID; reconcile consumers.'];
             }
-            if ($action === 'delete') {
-                $saved = wp_trash_post($post->ID);
-                $response = $saved && get_post_status($post->ID) === 'trash' ? new \WP_REST_Response(['id' => $post->ID]) : new WP_Error('etchwp_mcp_trash_failed', 'Native WordPress trash failed.');
-            } elseif ($untrash) {
+            if ($untrash) {
                 // Restore the verified native status; never publish a previously draft definition.
                 $publish = static fn($status, $id): string => $id === $post->ID ? $restoreStatus : $status;
                 add_filter('wp_untrash_post_status', $publish, 10, 2);
@@ -458,7 +455,7 @@ final class LibraryAbilities
                     }
                 }
             }
-            return ['id' => $id, 'changed' => true, 'summary' => $action, 'snapshot_id' => $snapshotId, 'revision' => self::revision($kind, $id), 'effects' => $effects, 'deletion' => $action === 'delete' ? 'native-wordpress-trash' : null, 'status' => get_post_status($id), 'slug' => get_post_field('post_name', $id),
+            return ['id' => $id, 'changed' => true, 'summary' => $action, 'snapshot_id' => $snapshotId, 'revision' => self::revision($kind, $id), 'effects' => $effects, 'deletion' => null, 'status' => get_post_status($id), 'slug' => get_post_field('post_name', $id),
                 'native_slug_normalized' => $untrash && $restoreSlug === '' && get_post_field('post_name', $id) !== '',
                 'concurrency' => 'Optimistic; no atomicity or cross-hook rollback. Trash/restore preserves IDs. After external permanent deletion, snapshot recreation uses a new ID and requires consumer reconciliation.'];
         } catch (\Throwable $error) {

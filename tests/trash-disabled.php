@@ -24,7 +24,7 @@ $component = wp_insert_post(['post_type' => 'wp_block', 'post_status' => 'publis
 update_post_meta($component, 'etch_component_html_key', 'TrashDisabledComponent');
 $revision = \EtchWpMcp\LibraryAbilities::revision('components', $component);
 $delete = wp_get_ability('etchwp-mcp/manage-library')->execute(['kind' => 'components', 'action' => 'delete', 'id' => $component, 'expected_revision' => $revision, 'acknowledge_global_effect' => true]);
-if (!is_wp_error($delete) || !str_contains($delete->get_error_message(), 'trash is disabled') || get_post_status($component) !== 'publish') {
-    throw new RuntimeException('Library deletion must fail safely when trash is disabled.');
+if (!is_wp_error($delete) || !str_contains($delete->get_error_message(), 'acknowledge_permanent_deletion') || get_post_status($component) !== 'publish') {
+    throw new RuntimeException('Library deletion must require explicit acknowledgement.');
 }
-echo "PASS Trash-disabled library deletion cannot permanently remove a definition\n";
+echo "PASS Trash-disabled library deletion still requires explicit acknowledgement\n";

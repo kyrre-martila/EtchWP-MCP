@@ -141,7 +141,7 @@ $assign = reviewLibrary('templates', 'assign', ['id' => $template['id'], 'expect
 reviewCheck(is_wp_error($assign) && !get_post_meta($id, '_wp_page_template', true), 'Template assignment revalidates metadata against the destination page type');
 $consumerTemplate = reviewLibrary('templates', 'create', ['fields' => ['name' => 'Review assigned template', 'slug' => 'single-review_b', 'blocks' => []]]);
 update_post_meta($id, '_wp_page_template', 'single-review_b');
-$confirmed = reviewLibrary('templates', 'delete', ['id' => $consumerTemplate['id'], 'expected_revision' => $consumerTemplate['revision'], 'acknowledge_hierarchy_effect' => true]);
+$confirmed = reviewLibrary('templates', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $consumerTemplate['id'], 'expected_revision' => $consumerTemplate['revision'], 'acknowledge_hierarchy_effect' => true]);
 reviewCheck(is_wp_error($confirmed) && $confirmed->get_error_code() === 'etchwp_mcp_library_referenced', 'Hierarchy acknowledgement never bypasses confirmed page assignments');
 // A field available on the template type but unavailable on an explicitly assigned page.
 update_post_meta($id, '_wp_page_template', 'single-review_a');
@@ -156,32 +156,35 @@ reviewCheck(!is_wp_error($rename) && $rename['requires_hierarchy_acknowledgement
 $usage = reviewCall('inspect-library', ['kind' => 'templates', 'id' => $template['id'], 'mode' => 'usage']);
 $potential = array_values(array_filter($usage['items'], static fn($use) => $use['certainty'] === 'potential'));
 reviewCheck(count($potential) === 1 && in_array($a, $potential[0]['sample_post_ids'], true), 'Implicit hierarchy usage reports potentially affected content separately from confirmed assignments');
-$delete = reviewLibrary('templates', 'delete', ['id' => $template['id'], 'expected_revision' => $template['revision']]);
+$delete = reviewLibrary('templates', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $template['id'], 'expected_revision' => $template['revision']]);
 reviewCheck(is_wp_error($delete) && $delete->get_error_code() === 'etchwp_mcp_template_hierarchy_effect', 'Hierarchy deletion requires a separate informed acknowledgement');
-$dry = reviewLibrary('templates', 'delete', ['id' => $template['id'], 'expected_revision' => $template['revision'], 'dry_run' => true]);
+$dry = reviewLibrary('templates', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $template['id'], 'expected_revision' => $template['revision'], 'dry_run' => true]);
 reviewCheck(!is_wp_error($dry) && $dry['requires_hierarchy_acknowledgement'] && get_post_status($template['id']) === 'publish', 'Template deletion dry run reports effects without persistence');
 update_post_meta($template['id'], 'review_unknown', ['preserve' => true]);
-$deleted = reviewLibrary('templates', 'delete', ['id' => $template['id'], 'expected_revision' => $template['revision'], 'acknowledge_hierarchy_effect' => true]);
-reviewCheck(!is_wp_error($deleted) && get_post_status($template['id']) === 'trash', 'Acknowledged potential hierarchy effects allow reversible native deletion');
+wp_trash_post($template['id']); // Legacy trash fixture.
+$deleted = ['revision' => \EtchWpMcp\LibraryAbilities::revision('templates', $template['id'])];
+reviewCheck(!is_wp_error($deleted) && get_post_status($template['id']) === 'trash', 'Legacy trashed template remains recoverable');
 $restored = reviewLibrary('templates', 'restore', ['id' => $template['id'], 'expected_revision' => $deleted['revision']]);
 if (is_wp_error($restored)) {
     throw new RuntimeException('Restore diagnostic: ' . $restored->get_error_message());
 }
 reviewCheck(!is_wp_error($restored) && $restored['id'] === $template['id'] && get_post_status($template['id']) === 'publish' && get_post_meta($template['id'], 'review_unknown', true) === ['preserve' => true], 'Native template restore preserves original ID, status, slug and unknown metadata');
 $componentId = $component['id'];
-$deletedComponent = reviewLibrary('components', 'delete', ['id' => $componentId, 'expected_revision' => $component['revision']]);
+wp_trash_post($componentId); // Legacy trash fixture.
+$deletedComponent = ['revision' => \EtchWpMcp\LibraryAbilities::revision('components', $componentId)];
 $reuseKey = reviewLibrary('components', 'create', ['fields' => ['name' => 'Duplicate trashed key', 'key' => 'ReviewProps', 'blocks' => []]]);
 reviewCheck(is_wp_error($reuseKey), 'Trashed native component keys remain reserved to protect restoration');
 $restoredComponent = reviewLibrary('components', 'restore', ['id' => $componentId, 'expected_revision' => $deletedComponent['revision']]);
 reviewCheck(!is_wp_error($restoredComponent) && $restoredComponent['id'] === $componentId && get_post_meta($componentId, 'etch_component_html_key', true) === 'ReviewProps', 'Native component trash and restore preserve ID and native key');
-$permanent = reviewLibrary('components', 'delete', ['id' => $componentId, 'expected_revision' => $restoredComponent['revision']]);
+$permanent = reviewLibrary('components', 'delete', ['acknowledge_permanent_deletion' => true, 'id' => $componentId, 'expected_revision' => $restoredComponent['revision']]);
 $originalRevision = $restoredComponent['revision'];
-wp_delete_post($componentId, true); // Explicit test-only simulation of an operator permanently emptying trash.
+reviewCheck(!is_wp_error($permanent) && !get_post($componentId), 'Native permanent deletion removes component');
 $recreated = reviewLibrary('components', 'restore', ['id' => $componentId, 'expected_revision' => $originalRevision, 'snapshot_id' => $permanent['snapshot_id']]);
-reviewCheck(!is_wp_error($recreated) && $recreated['id'] !== $componentId, 'External permanent deletion retains snapshot recreation as a new-ID last resort');
+reviewCheck(!is_wp_error($recreated) && $recreated['id'] !== $componentId, 'Permanent deletion retains snapshot recreation as a new-ID last resort');
 $draft = wp_insert_post(['post_type' => 'wp_block', 'post_status' => 'draft', 'post_title' => 'Native draft component']);
 update_post_meta($draft, 'etch_component_html_key', 'ReviewDraftNative');
-$draftTrash = reviewLibrary('components', 'delete', ['id' => $draft, 'expected_revision' => \EtchWpMcp\LibraryAbilities::revision('components', $draft)]);
+wp_trash_post($draft); // Legacy trash fixture.
+$draftTrash = ['revision' => \EtchWpMcp\LibraryAbilities::revision('components', $draft)];
 $draftRestore = reviewLibrary('components', 'restore', ['id' => $draft, 'expected_revision' => $draftTrash['revision']]);
 if (is_wp_error($draftRestore)) {
     throw new RuntimeException('Draft restore: ' . $draftRestore->get_error_message() . ' status=' . get_post_status($draft) . ' slug=' . get_post_field('post_name', $draft));
