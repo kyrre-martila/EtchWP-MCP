@@ -47,7 +47,7 @@ final class MediaPolicy
     {
         foreach (array_intersect_key($values, self::DEFAULTS) as $key => $value) {
             if (!is_int($value) || $value < ($key === 'max_bytes' ? 16384 : 1) || $value > self::MAXIMUMS[$key]) {
-                throw new InvalidArgumentException('Media limit ' . $key . ' is outside its bounded integer contract.');
+                throw new InvalidArgumentException('Media limit ' . $key . ' is outside its bounded integer contract.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
         }
     }
