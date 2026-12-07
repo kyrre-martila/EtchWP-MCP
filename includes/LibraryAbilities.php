@@ -138,14 +138,15 @@ final class LibraryAbilities
         $target = get_post($id);
         $found = [];
         if ($kind === 'templates') {
-            $ids = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE m.meta_key='_wp_page_template' AND BINARY m.meta_value=BINARY %s AND p.post_type NOT IN ('revision','attachment') LIMIT 10001", $target->post_name));
+            $originalSlug = $target->post_status === 'trash' ? (string) get_post_meta($id, '_wp_desired_post_slug', true) : '';
+            $ids = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT p.ID FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON p.ID=m.post_id WHERE m.meta_key='_wp_page_template' AND (BINARY m.meta_value=BINARY %s OR BINARY m.meta_value=BINARY %s) AND p.post_type NOT IN ('revision','attachment') LIMIT 10001", $target->post_name, $originalSlug !== '' ? $originalSlug : $target->post_name));
             if ($wpdb->last_error || count($ids) > 10000) {
                 throw new InvalidArgumentException('Template reference query failed or exceeds 10000 records.');
             }
             foreach ($ids as $postId) {
                 $found[] = ['post_id' => (int) $postId, 'status' => get_post_status((int) $postId), 'certainty' => 'confirmed', 'reference' => 'explicit-template-assignment'];
             }
-            $effect = self::hierarchyEffect($target->post_name);
+            $effect = self::hierarchyEffect($originalSlug !== '' ? $originalSlug : $target->post_name);
             if ($effect !== null) {
                 $found[] = $effect;
             }
