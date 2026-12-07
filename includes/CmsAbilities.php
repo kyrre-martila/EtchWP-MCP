@@ -276,6 +276,7 @@ final class CmsAbilities
         $result = ['registration_changes' => 'Native registration and rewrite flushing take effect on a fresh request.'];
         if ($kind === 'post-types') {
             global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Count all affected records including nonpublished statuses.
             $counts = $wpdb->get_row($wpdb->prepare("SELECT COUNT(*) AS total, SUM(post_status='publish') AS published FROM {$wpdb->posts} WHERE post_type=%s", $key), ARRAY_A);
             if ($wpdb->last_error || !$counts) {
                 throw new InvalidArgumentException('Affected content counts could not be verified.');
@@ -430,6 +431,7 @@ final class CmsAbilities
             if (($new[$field['key']] ?? null) === $field['type']) {
                 continue;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check existing field values and ownership markers before schema mutation.
             $stored = $wpdb->get_var($wpdb->prepare("SELECT meta_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s,%s) LIMIT 1", $field['key'], '_' . $field['key']));
             if ($wpdb->last_error || $stored) {
                 throw new InvalidArgumentException('Field has stored values or ownership markers; clear/migrate them before removing or changing its type.');
@@ -442,11 +444,13 @@ final class CmsAbilities
     {
         global $wpdb;
         if ($kind === 'post-types') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Count current records before removing post type.
             $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type=%s", $key));
             if ($wpdb->last_error || $count === null) {
                 throw new InvalidArgumentException('Post type content count could not be verified.');
             }
             $references = wp_json_encode([get_option('etch_cfs', []), get_option('etch_loops', []), get_option('etch_taxonomies', [])]);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check native template naming references before post type deletion.
             $template = $wpdb->get_var($wpdb->prepare("SELECT ID FROM {$wpdb->posts} WHERE post_type='wp_template' AND (post_name=%s OR post_name=%s OR post_name LIKE %s) LIMIT 1", 'single-' . $key, 'archive-' . $key, $wpdb->esc_like('single-' . $key . '-') . '%'));
             if ($wpdb->last_error || $references === false) {
                 throw new InvalidArgumentException('Post type references could not be verified.');
@@ -465,6 +469,7 @@ final class CmsAbilities
         } else {
             foreach ($definition['fields'] ?? [] as $field) {
                 PublicFields::assertUnreferenced($field['key']);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check field values and ownership markers before field group deletion.
                 $stored = $wpdb->get_var($wpdb->prepare("SELECT meta_id FROM {$wpdb->postmeta} WHERE meta_key IN (%s,%s) OR meta_value=%s LIMIT 1", $field['key'], '_' . $field['key'], 'etch_field_group_' . $key));
                 if ($wpdb->last_error || $stored) {
                     throw new InvalidArgumentException('Field group has saved values; migrate them before deletion.');
