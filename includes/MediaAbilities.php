@@ -165,7 +165,7 @@ final class MediaAbilities
             return $failure;
         } finally {
             if ($temporary && is_file($temporary)) {
-                unlink($temporary);
+                wp_delete_file($temporary);
             }
         }
     }
@@ -205,32 +205,32 @@ final class MediaAbilities
         }
         [$host, $ip, $url] = self::publicTarget($url);
         $path = wp_tempnam('etchwp-import');
-        $file = $path ? fopen($path, 'wb') : false;
+        $file = $path ? fopen($path, 'wb') : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Local temporary stream is required for bounded incremental download; no remote filesystem credentials.
         if (!$file) {
             throw new InvalidArgumentException('Cannot stage image import.');
         }
-        $curl = curl_init($url);
+        $curl = curl_init($url); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_init -- Pinned HTTPS transport requires explicit DNS, TLS and redirect controls.
         $bytes = 0;
         $maxBytes = MediaPolicy::limits()['max_bytes'];
         try {
-            curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '', CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 20,
+            curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROXY => '', CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 20, // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt_array -- Pinned HTTPS transport requires explicit DNS, TLS and redirect controls.
                 CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4, CURLOPT_RESOLVE => [$host . ':443:' . $ip],
                 CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use ($file, &$bytes, $maxBytes): int {
                     $bytes += strlen($chunk);
-                    return $bytes > $maxBytes ? 0 : (int) fwrite($file, $chunk);
+                    return $bytes > $maxBytes ? 0 : (int) fwrite($file, $chunk); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Local temporary stream is required for bounded incremental download; no remote filesystem credentials.
                 }]);
-            $ok = curl_exec($curl);
-            if (!$ok || curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200 || !$bytes) {
+            $ok = curl_exec($curl); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_exec -- Pinned HTTPS transport requires explicit DNS, TLS and redirect controls.
+            if (!$ok || curl_getinfo($curl, CURLINFO_RESPONSE_CODE) !== 200 || !$bytes) { // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_getinfo -- Pinned HTTPS transport requires explicit DNS, TLS and redirect controls.
                 throw new InvalidArgumentException('Pinned HTTPS image fetch failed, redirected or exceeded limits. Supply the final public URL or upload Base64.');
             }
         } catch (\Throwable $error) {
-            fclose($file);
-            unlink($path);
+            fclose($file); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local temporary stream is required for bounded incremental download; no remote filesystem credentials.
+            wp_delete_file($path);
             throw $error;
         } finally {
-            curl_close($curl);
+            curl_close($curl); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_close -- Pinned HTTPS transport requires explicit DNS, TLS and redirect controls.
         }
-        fclose($file);
+        fclose($file); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local temporary stream is required for bounded incremental download; no remote filesystem credentials.
         return $path;
     }
 }
