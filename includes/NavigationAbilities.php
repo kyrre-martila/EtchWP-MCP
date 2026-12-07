@@ -83,8 +83,8 @@ final class NavigationAbilities
             if (($input['kind'] ?? 'blocks') !== 'blocks') {
                 return ClassicNavigation::inspect($input);
             }
-            if (!in_array($input['mode'] ?? 'document', ['document', 'raw'], true)) {
-                throw new InvalidArgumentException('Block navigation inspection modes are document and raw.');
+            if (!in_array($input['mode'] ?? 'document', ['document', 'raw', 'usage'], true)) {
+                throw new InvalidArgumentException('Block navigation inspection modes are document, raw and usage.');
             }
             if (!isset($input['id'])) {
                 return NativeResource::collection('/wp/v2/navigation', $input, isset($input['status']) ? ['status' => $input['status']] : []);
@@ -92,6 +92,12 @@ final class NavigationAbilities
             $state = NativeResource::request('GET', '/wp/v2/navigation/' . $input['id'], ['context' => 'edit']);
             if (isset($input['expected_revision'])) {
                 NativeResource::expect($state, $input);
+            }
+            if (($input['mode'] ?? '') === 'usage') {
+                if (!current_user_can('edit_theme_options')) {
+                    throw new InvalidArgumentException('Navigation usage requires global permissions.');
+                }
+                return ['id' => $input['id'], 'revision' => NativeResource::revision($state), 'items' => self::usage((int) $input['id'])];
             }
             return NativeResource::document($state, $input);
         } catch (\Throwable $error) {
@@ -188,23 +194,34 @@ final class NavigationAbilities
 
     private static function unused(int $id): void
     {
+        if (self::usage($id)) {
+            throw new InvalidArgumentException('Navigation has native block references; inspect mode:usage and migrate consumers before deletion.');
+        }
+    }
+
+    private static function usage(int $id): array
+    {
         global $wpdb;
+        $found = [];
         $last = 0;
         $bytes = 0;
         $scanned = 0;
-        $walk = static function (array $blocks, int $depth = 0) use (&$walk, $id): void {
+        $walk = static function (array $blocks, int $depth = 0) use (&$walk, $id): bool {
             if ($depth > 32) {
                 throw new InvalidArgumentException('Navigation reference nesting exceeds budget.');
             }
             foreach ($blocks as $block) {
                 if (($block['blockName'] ?? '') === 'core/navigation' && ($block['attrs']['ref'] ?? null) === $id) {
-                    throw new InvalidArgumentException('Navigation has native block references; migrate consumers before trashing.');
+                    return true;
                 }
-                $walk($block['innerBlocks'] ?? [], $depth + 1);
+                if ($walk($block['innerBlocks'] ?? [], $depth + 1)) {
+                    return true;
+                }
             }
+            return false;
         };
         do {
-            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
+            $posts = $wpdb->get_results($wpdb->prepare("SELECT ID,post_content,post_status FROM {$wpdb->posts} WHERE ID>%d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $last));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Navigation reference scan failed.');
             }
@@ -213,9 +230,12 @@ final class NavigationAbilities
                 if (($bytes += strlen($post->post_content)) > 16777216 || ++$scanned > 10000) {
                     throw new InvalidArgumentException('Navigation reference scan exceeds 16 MiB.');
                 }
-                $walk(parse_blocks($post->post_content));
+                if ($walk(parse_blocks($post->post_content))) {
+                    $found[] = ['post_id' => (int) $post->ID, 'status' => $post->post_status, 'reference' => 'core/navigation'];
+                }
             }
         } while (count($posts) === 100);
+        return $found;
     }
 
     public static function tree(array $blocks, int $depth = 0, ?int &$count = null): void
