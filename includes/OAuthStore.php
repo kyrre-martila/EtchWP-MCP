@@ -31,7 +31,7 @@ final class OAuthStore
             PRIMARY KEY  (id),
             KEY expiry (expires)
         ) " . $wpdb->get_charset_collate() . ';');
-        if ($wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE 'updated'", $table)) === 'updated') {
+        if ($wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i WHERE Field = 'updated'", $table)) === 'updated') {
             update_option('etchwp_mcp_oauth_schema', '2', false);
         }
     }
