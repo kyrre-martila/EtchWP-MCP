@@ -48,6 +48,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v6
         with:
           name: etchwp-mcp
@@ -57,12 +58,33 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           unzip -tq dist/etchwp-mcp.zip
           unzip -q dist/etchwp-mcp.zip -d scan
-      - name: Scan packaged plugin
-        uses: WordPress/plugin-check-action@1d255c96b363ed3f29bd6af322a3394229032d42
+      - uses: actions/setup-node@v6
         with:
-          build-dir: scan/etchwp-mcp
-          repo-token: ''
-          strict: 'false'
+          node-version: '24'
+      - name: Set up isolated WordPress
+        working-directory: scan
+        run: |
+          npm install -g --no-fund @wordpress/env
+          printf '%s\n' '{"core":"WordPress/WordPress#6.9.4","phpVersion":"8.3","testsEnvironment":false,"mappings":{"wp-content/plugins/etchwp-mcp":"./etchwp-mcp"}}' > .wp-env.json
+          wp-env start
+          wp-env run cli wp core version
+          wp-env run cli wp plugin install plugin-check --version=2.2.0 --activate
+          wp-env run cli wp plugin activate etchwp-mcp
+          wp-env run cli wp plugin list
+      - name: Scan packaged plugin
+        working-directory: scan
+        run: |
+          wp-env run cli wp plugin check etchwp-mcp --format=json --require=./wp-content/plugins/plugin-check/cli.php > "$RUNNER_TEMP/plugin-check-results.txt"
+          cat "$RUNNER_TEMP/plugin-check-results.txt"
+      - name: Summarize findings and check baseline
+        run: python3 .github/scripts/plugin-check-summary.py "$RUNNER_TEMP/plugin-check-results.txt" .github/plugin-check-baseline.json
+      - name: Upload full scan report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: plugin-check-results
+          path: ${{ runner.temp }}/plugin-check-results.txt
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
