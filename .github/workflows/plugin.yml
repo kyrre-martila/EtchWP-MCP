@@ -35,7 +35,7 @@ jobs:
         run: bin/test-integration
       - name: Test latest stable WordPress compatibility
         env:
-          WORDPRESS_IMAGE: wordpress:php8.3-apache
+          WORDPRESS_IMAGE: wordpress:7.1.5-php8.3-apache
         run: bin/test-integration
       - name: Upload plugin ZIP
         uses: actions/upload-artifact@v6
@@ -69,7 +69,7 @@ jobs:
         working-directory: scan
         run: |
           npm install -g --no-fund @wordpress/env
-          printf '%s\n' '{"core":"WordPress/WordPress#6.9.4","phpVersion":"8.3","testsEnvironment":false,"mappings":{"wp-content/plugins/etchwp-mcp":"./etchwp-mcp"}}' > .wp-env.json
+          printf '%s\n' '{"core":"WordPress/WordPress#7.1.5","phpVersion":"8.3","testsEnvironment":false,"mappings":{"wp-content/plugins/etchwp-mcp":"./etchwp-mcp"}}' > .wp-env.json
           wp-env start
           wp-env run cli wp core version
           wp-env run cli wp plugin install plugin-check --version=2.2.0 --activate
@@ -84,10 +84,10 @@ jobs:
           # WP is retained in the independent GitHub distribution name and slug.
           wp-env run cli wp plugin check etchwp-mcp --ignore-codes=trademarked_term --format=json --require=./wp-content/plugins/plugin-check/cli.php > "$RUNNER_TEMP/plugin-check-filtered.txt"
           cat "$RUNNER_TEMP/plugin-check-filtered.txt"
-      - name: Test baseline gate
+      - name: Test zero-findings gate
         run: python3 .github/scripts/test-plugin-check-summary.py -v
-      - name: Summarize findings and check baseline
-        run: python3 .github/scripts/plugin-check-summary.py "$RUNNER_TEMP/plugin-check-filtered.txt" .github/plugin-check-baseline.json
+      - name: Require zero remaining findings
+        run: python3 .github/scripts/plugin-check-summary.py "$RUNNER_TEMP/plugin-check-filtered.txt"
       - name: Upload full scan report
         if: always()
         uses: actions/upload-artifact@v6
