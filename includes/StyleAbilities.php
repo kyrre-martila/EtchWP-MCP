@@ -478,6 +478,7 @@ final class StyleAbilities
         $bytes = 0;
         $scanned = 0;
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded fresh raw content scan before destructive style changes.
             $posts = $wpdb->get_results($wpdb->prepare("SELECT ID, post_type, post_status, post_content FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('revision','attachment') ORDER BY ID LIMIT 100", $offset));
             if ($wpdb->last_error) {
                 throw new InvalidArgumentException('Reference scan failed; destructive changes are refused.');
