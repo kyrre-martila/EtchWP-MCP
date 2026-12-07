@@ -12,7 +12,7 @@ final class NavigationAbilities
 {
     public static function register(): void
     {
-        NativeResource::register('navigation', NativeResource::common() + ['acknowledge_permanent_deletion' => ['type' => 'boolean'], 'status' => ['type' => 'string', 'enum' => ['publish', 'draft', 'private', 'trash']], 'menu' => ['type' => 'integer', 'minimum' => 1], 'kind' => ['type' => 'string', 'enum' => ['blocks', 'classic-menus', 'classic-items', 'locations']]], 'Native WordPress block navigation records. Manage create/update/trash/restore/purge (trashed records only; explicit permanent deletion acknowledgement) using fields.name and fields.blocks with core/navigation-link/submenu blocks. Insert core/navigation attrs.ref into an Etch header. Use kind classic-menus/classic-items for native classic menu lifecycle and kind locations for discovery. Assign theme locations through classic-menus fields.locations.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canUse']);
+        NativeResource::register('navigation', NativeResource::common() + ['acknowledge_permanent_deletion' => ['type' => 'boolean'], 'status' => ['type' => 'string', 'enum' => ['publish', 'draft', 'private', 'trash']], 'menu' => ['type' => 'integer', 'minimum' => 1], 'kind' => ['type' => 'string', 'enum' => ['blocks', 'classic-menus', 'classic-items', 'locations']]], 'Native WordPress block navigation records. Manage create/update/delete/restore/purge (delete is permanent; purge/restore support legacy trash; explicit permanent deletion acknowledgement) using fields.name and fields.blocks with core/navigation-link/submenu blocks. Insert core/navigation attrs.ref into an Etch header. Use kind classic-menus/classic-items for native classic menu lifecycle and kind locations for discovery. Assign theme locations through classic-menus fields.locations.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canUse']);
     }
 
     public static function canUse(mixed $input): bool
@@ -118,8 +118,8 @@ final class NavigationAbilities
                 throw new InvalidArgumentException('Navigation mutations require native global permissions and acknowledgement.');
             }
             $action = $input['action'] ?? '';
-            if (!in_array($action, ['create', 'update', 'trash', 'restore', 'purge'], true)) {
-                throw new InvalidArgumentException('Navigation actions: create/update/trash/restore/purge.');
+            if (!in_array($action, ['create', 'update', 'delete', 'restore', 'purge'], true)) {
+                throw new InvalidArgumentException('Navigation actions: create/update/delete/restore/purge.');
             }
             $route = '/wp/v2/navigation';
             $before = $action === 'create' ? null : NativeResource::request('GET', $route . '/' . ($input['id'] ?? 0), ['context' => 'edit']);
@@ -127,8 +127,9 @@ final class NavigationAbilities
                 NativeResource::expect($before, $input);
             }
             $purge = $action === 'purge';
-            if ($purge && (($before['status'] ?? '') !== 'trash' || empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run']) || !empty($input['fields']) || isset($input['snapshot_id']))) {
-                throw new InvalidArgumentException('Purge requires a trashed navigation record, no field edits and acknowledge_permanent_deletion:true.');
+            $deleting = $action === 'delete' || $purge;
+            if ($deleting && (($purge !== (($before['status'] ?? '') === 'trash')) || empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run']) || !empty($input['fields']) || isset($input['snapshot_id']))) {
+                throw new InvalidArgumentException('Delete requires an active navigation record; purge requires legacy trash. Both require no field edits and acknowledge_permanent_deletion:true.');
             }
             $fields = $input['fields'] ?? [];
             if (array_diff(array_keys($fields), ['name', 'blocks'])) {
@@ -139,7 +140,10 @@ final class NavigationAbilities
                 $fields = ['name' => $old['title']['raw'], 'blocks' => parse_blocks($old['content']['raw'])];
             }
             $blocks = $fields['blocks'] ?? parse_blocks($before['content']['raw'] ?? '');
-            if (!$purge) {
+            if (($before['status'] ?? '') === 'trash' && !$purge && $action !== 'restore') {
+                throw new InvalidArgumentException('Restore or purge legacy trashed navigation first.');
+            }
+            if (!$deleting) {
                 self::tree($blocks);
             }
             $name = $fields['name'] ?? $before['title']['raw'] ?? 'Navigation';
@@ -148,15 +152,8 @@ final class NavigationAbilities
             }
             $payload = ['title' => $name, 'content' => serialize_blocks($blocks), 'status' => 'publish'];
             $target = $route . ($action === 'create' ? '' : '/' . $input['id']);
-            $method = ($action === 'trash' || $purge) ? 'DELETE' : 'POST';
-            if ($action === 'trash') {
-                if (!EMPTY_TRASH_DAYS) {
-                    throw new InvalidArgumentException('Native navigation trash is disabled; permanent deletion is refused.');
-                }
-                self::unused((int) $input['id']);
-                $payload = ['force' => false];
-            }
-            if ($purge) {
+            $method = $deleting ? 'DELETE' : 'POST';
+            if ($deleting) {
                 self::unused((int) $input['id']);
                 $payload = ['force' => true];
             }
@@ -175,12 +172,12 @@ final class NavigationAbilities
             if ($before) {
                 NativeResource::expect(NativeResource::request('GET', $target, ['context' => 'edit']), $input);
             }
-            if ($action === 'trash' || $purge) {
+            if ($deleting) {
                 self::unused((int) $input['id']);
             }
             $dispatched = true;
             $after = NativeResource::request($method, $target, $payload);
-            if ($purge) {
+            if ($deleting) {
                 if (get_post((int) $input['id'])) {
                     throw new InvalidArgumentException('Permanent navigation deletion could not be verified.');
                 }
