@@ -77,6 +77,8 @@ jobs:
         run: |
           wp-env run cli wp plugin check etchwp-mcp --format=json --require=./wp-content/plugins/plugin-check/cli.php > "$RUNNER_TEMP/plugin-check-results.txt"
           cat "$RUNNER_TEMP/plugin-check-results.txt"
+      - name: Test baseline gate
+        run: python3 .github/scripts/test-plugin-check-summary.py -v
       - name: Summarize findings and check baseline
         run: python3 .github/scripts/plugin-check-summary.py "$RUNNER_TEMP/plugin-check-results.txt" .github/plugin-check-baseline.json
       - name: Upload full scan report
@@ -89,7 +91,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
-    needs: test-and-build
+    needs: [test-and-build, plugin-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
