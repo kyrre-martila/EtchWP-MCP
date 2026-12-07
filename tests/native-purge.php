@@ -73,3 +73,15 @@ purgeCheck(is_wp_error($ability->execute($args)) && get_post_status($id) === 'tr
 wp_delete_post($consumer, true);
 $result = $ability->execute($args);
 purgeCheck(!is_wp_error($result) && !get_post($id) && isset($result['snapshot_id']), 'navigation permanent deletion verified');
+
+$id = wp_insert_post(['post_type' => 'wp_navigation', 'post_status' => 'publish', 'post_title' => 'Active navigation deletion fixture']);
+$state = $inspect->execute(['id' => $id]);
+$args = ['id' => $id, 'action' => 'delete', 'expected_revision' => $state['revision'], 'acknowledge_global_effect' => true];
+purgeCheck(is_wp_error($ability->execute($args)), 'active navigation requires acknowledgement');
+purgeCheck(is_wp_error($ability->execute(array_replace($args, ['action' => 'trash']))), 'new navigation trash is refused');
+$preview = $ability->execute($args + ['dry_run' => true]);
+purgeCheck(!is_wp_error($preview) && !$preview['changed'] && get_post_status($id) === 'publish', 'active navigation preview preserves record');
+$args['acknowledge_permanent_deletion'] = true;
+purgeCheck(is_wp_error($ability->execute(array_replace($args, ['expected_revision' => str_repeat('0', 64)]))), 'active navigation stale revision rejected');
+$result = $ability->execute($args);
+purgeCheck(!is_wp_error($result) && !get_post($id) && isset($result['snapshot_id']), 'active navigation permanently deleted');
