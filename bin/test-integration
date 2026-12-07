@@ -34,7 +34,7 @@ docker run -d --name "$wp" --network "$network" -p 127.0.0.1::443 \
     -e WORDPRESS_DB_HOST="$db" -e WORDPRESS_DB_USER=wordpress \
     -e WORDPRESS_DB_PASSWORD=disposable-fixture -e WORDPRESS_DB_NAME=wordpress \
     -e WORDPRESS_CONFIG_EXTRA="define('WP_ENVIRONMENT_TYPE', 'local');" \
-    wordpress:6.9.4-php8.3-apache >/dev/null
+    "${WORDPRESS_IMAGE:-wordpress:6.9.4-php8.3-apache}" >/dev/null
 
 ready=0
 for attempt in {1..60}; do
