@@ -78,6 +78,8 @@ docker exec "$wp" php /tmp/styles.php
 docker exec "$wp" php /tmp/style-review.php
 docker exec "$wp" php /tmp/pages.php
 docker exec "$wp" php /tmp/trash-disabled.php
+docker cp tests/native-purge.php "$wp:/tmp/native-purge.php"
+docker exec "$wp" php /tmp/native-purge.php
 docker cp tests/lock-worker.php "$wp:/tmp/lock-worker.php"
 docker cp tests/concurrency.php "$wp:/tmp/concurrency.php"
 docker exec "$wp" php /tmp/concurrency.php
