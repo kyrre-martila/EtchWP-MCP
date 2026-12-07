@@ -51,6 +51,9 @@ if [[ $ready != 1 ]]; then
     exit 1
 fi
 
+# Record the actual core version, including when a floating image tag is used.
+docker exec "$wp" php -r 'require "/var/www/html/wp-includes/version.php"; echo "Tested WordPress version: ", $wp_version, PHP_EOL;'
+
 for plugin in etchwp-mcp mcp-adapter; do
     docker cp "$test_root/$plugin" "$wp:/var/www/html/wp-content/plugins/"
 done
