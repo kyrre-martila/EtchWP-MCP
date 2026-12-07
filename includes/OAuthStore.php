@@ -31,7 +31,7 @@ final class OAuthStore
             PRIMARY KEY  (id),
             KEY expiry (expires)
         ) " . $wpdb->get_charset_collate() . ';');
-        if ($wpdb->get_var("SHOW COLUMNS FROM $table LIKE 'updated'") === 'updated') {
+        if ($wpdb->get_var($wpdb->prepare("SHOW COLUMNS FROM %i LIKE 'updated'", $table)) === 'updated') {
             update_option('etchwp_mcp_oauth_schema', '2', false);
         }
     }
@@ -54,7 +54,8 @@ final class OAuthStore
     {
         global $wpdb;
         $row = $wpdb->get_row($wpdb->prepare(
-            'SELECT data, used FROM ' . self::table() . ' WHERE id = %s AND kind = %s AND expires > %d',
+            'SELECT data, used FROM %i WHERE id = %s AND kind = %s AND expires > %d',
+            self::table(),
             hash('sha256', $key),
             $kind,
             time()
@@ -70,7 +71,8 @@ final class OAuthStore
     {
         global $wpdb;
         return $wpdb->query($wpdb->prepare(
-            'UPDATE ' . self::table() . ' SET used = 1 WHERE id = %s AND kind = %s AND used = 0 AND expires > %d',
+            'UPDATE %i SET used = 1 WHERE id = %s AND kind = %s AND used = 0 AND expires > %d',
+            self::table(),
             hash('sha256', $key),
             $kind,
             time()
@@ -90,15 +92,16 @@ final class OAuthStore
         $table = self::table();
         $key = hash('sha256', 'budget:' . $name . ':' . intdiv(time(), $seconds));
         $changed = $wpdb->query($wpdb->prepare(
-            "INSERT INTO $table (id,kind,data,expires,used) VALUES (%s,'budget','{}',%d,1)
+            "INSERT INTO %i (id,kind,data,expires,used) VALUES (%s,'budget','{}',%d,1)
              ON DUPLICATE KEY UPDATE used = used + 1",
+            $table,
             $key,
             time() + $seconds * 2
         ));
         if ($changed === false) {
             return false;
         }
-        $count = $wpdb->get_var($wpdb->prepare("SELECT used FROM $table WHERE id = %s", $key));
+        $count = $wpdb->get_var($wpdb->prepare("SELECT used FROM %i WHERE id = %s", $table, $key));
         return $count !== null && (int) $count <= $limit;
     }
 
@@ -106,7 +109,8 @@ final class OAuthStore
     {
         global $wpdb;
         $result = $wpdb->query($wpdb->prepare(
-            'UPDATE ' . self::table() . ' SET expires = %d, updated = %d WHERE id = %s AND kind = %s AND expires > %d',
+            'UPDATE %i SET expires = %d, updated = %d WHERE id = %s AND kind = %s AND expires > %d',
+            self::table(),
             PHP_INT_MAX,
             time(),
             hash('sha256', $id),
@@ -120,6 +124,6 @@ final class OAuthStore
     public static function cleanup(): void
     {
         global $wpdb;
-        $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table() . ' WHERE expires < %d LIMIT 100', time()));
+        $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE expires < %d LIMIT 100', self::table(), time()));
     }
 }
