@@ -131,13 +131,13 @@ $GLOBALS['post'] = get_post($page['id']);
 \Etch\Blocks\Global\DynamicContent\DynamicContextProvider::reset_global_context();
 $html = do_blocks(get_post($page['id'])->post_content);
 resourceCheck(str_contains($html, 'Youth home match') && str_contains($html, '15.12.2026') && str_contains($html, 'Community sponsor') && str_contains($html, 'Our community club') && str_contains($html, 'wp-block-navigation'), 'Native sports website renders CMS relationships, nested loops, dates, media and reusable navigation layouts together');
-$navDelete = wp_get_ability('etchwp-mcp/manage-navigation')->execute(['action' => 'trash', 'id' => $nav['id'], 'expected_revision' => $nav['revision'], 'acknowledge_global_effect' => true]);
-resourceCheck(is_wp_error($navDelete), 'Referenced native navigation cannot be trashed');
+$navDelete = wp_get_ability('etchwp-mcp/manage-navigation')->execute(['action' => 'delete', 'acknowledge_permanent_deletion' => true, 'id' => $nav['id'], 'expected_revision' => $nav['revision'], 'acknowledge_global_effect' => true]);
+resourceCheck(is_wp_error($navDelete), 'Referenced native navigation cannot be deleted');
 
 $purgeNav = resourceCall('manage-navigation', ['action' => 'create', 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Purge navigation', 'blocks' => [resourceBlock('core/navigation-link', ['label' => 'Home', 'url' => home_url('/')])]]]);
 $navArgs = ['id' => $purgeNav['id'], 'acknowledge_global_effect' => true];
 $navAbility = wp_get_ability('etchwp-mcp/manage-navigation');
-$trashedNav = resourceCall('manage-navigation', $navArgs + ['action' => 'trash', 'expected_revision' => $purgeNav['revision']]);
+wp_trash_post($purgeNav['id']); // Legacy trash fixture.
 $navState = resourceCall('inspect-navigation', ['id' => $purgeNav['id']]);
 $navPurgeArgs = $navArgs + ['action' => 'purge', 'expected_revision' => $navState['revision']];
 resourceCheck(is_wp_error($navAbility->execute($navPurgeArgs)), 'Navigation purge requires explicit acknowledgement');
