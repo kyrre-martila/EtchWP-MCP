@@ -1,9 +1,0 @@
-{
-  "pluginCheckVersion": "2.2.0",
-  "sourceRun": 47903815378,
-  "counts": {
-    "etchwp-mcp.php|WARNING|trademarked_term": 2,
-    "readme.txt|ERROR|outdated_tested_upto_header": 1,
-    "readme.txt|WARNING|trademarked_term": 1
-  }
-}
