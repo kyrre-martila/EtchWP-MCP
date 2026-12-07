@@ -584,7 +584,7 @@ final class BlockEditor
             }
             $styles = EtchGateway::allStyleIds();
             if (is_wp_error($styles)) {
-                throw new InvalidArgumentException($styles->get_error_message());
+                throw new InvalidArgumentException($styles->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
             foreach ($attrs['styles'] as $id) {
                 if (!is_string($id) || !in_array($id, $styles, true)) {
