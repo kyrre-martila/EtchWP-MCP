@@ -59,7 +59,7 @@ final class OAuthAdmin
             wp_die('Not allowed.', '', ['response' => 403]);
         }
         global $wpdb;
-        $page = max(1, min(10000, isset($_GET['paged']) && is_string($_GET['paged']) ? (int) wp_unslash($_GET['paged']) : 1)); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination, capability checked above.
+        $page = max(1, min(10000, isset($_GET['paged']) && is_string($_GET['paged']) ? (int) wp_unslash($_GET['paged']) : 1)); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only pagination, scalar checked, integer cast and bounded to 1..10000; capability checked above.
         $table = OAuthStore::table();
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id, data, expires, updated FROM %i WHERE kind = 'client' ORDER BY updated DESC, id LIMIT 50 OFFSET %d",
