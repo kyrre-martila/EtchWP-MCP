@@ -62,10 +62,11 @@ final class OAuthAdmin
         $page = max(1, min(10000, (int) ($_GET['paged'] ?? 1)));
         $table = OAuthStore::table();
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id, data, expires, updated FROM $table WHERE kind = 'client' ORDER BY updated DESC, id LIMIT 50 OFFSET %d",
+            "SELECT id, data, expires, updated FROM %i WHERE kind = 'client' ORDER BY updated DESC, id LIMIT 50 OFFSET %d",
+            $table,
             ($page - 1) * 50
         ), ARRAY_A);
-        $count = (int) $wpdb->get_var("SELECT COUNT(*) FROM $table WHERE kind = 'client'");
+        $count = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE kind = 'client'", $table));
         echo '<div class="wrap"><h1>MCP OAuth clients</h1>';
         echo '<p>Client names are unverified. Removing a registration immediately invalidates its OAuth connections for every user. Secrets are never displayed.</p>';
         echo '<p>Unapproved registrations expire after seven days. Approved clients persist until removed so existing connections can reconnect.</p>';
@@ -113,7 +114,7 @@ final class OAuthAdmin
         if ($operation === 'remove' && preg_match('/^[a-f0-9]{64}$/D', $id)) {
             $wpdb->delete(OAuthStore::table(), ['kind' => 'client', 'id' => $id]);
         } elseif ($operation === 'cleanup-unused') {
-            $wpdb->query('DELETE FROM ' . OAuthStore::table() . " WHERE kind = 'client' AND updated = 0");
+            $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE kind = 'client' AND updated = 0", OAuthStore::table()));
         } else {
             wp_die('Invalid operation.', '', ['response' => 400]);
         }
