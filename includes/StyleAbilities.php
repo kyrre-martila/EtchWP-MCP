@@ -291,7 +291,7 @@ final class StyleAbilities
             default => throw new InvalidArgumentException('Unknown style operation.'),
         };
         if (array_diff(array_keys($op), $allowed)) {
-            throw new InvalidArgumentException('Unexpected fields for ' . $action . '.');
+            throw new InvalidArgumentException('Unexpected fields for ' . $action . '.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
         }
         if ($action === 'restore') {
             if (empty($op['acknowledge_global_effect'])) {
@@ -399,7 +399,7 @@ final class StyleAbilities
                     }
                     foreach ($usage as $reference) {
                         if (($reference['certainty'] ?? 'confirmed') === 'confirmed' || !$acknowledged) {
-                            throw new InvalidArgumentException('Style ' . $id . ' has ' . ($reference['certainty'] ?? 'confirmed') . ' references. Confirmed references must be migrated; uncertain references require acknowledge_uncertain_references:true.');
+                            throw new InvalidArgumentException('Style ' . $id . ' has ' . ($reference['certainty'] ?? 'confirmed') . ' references. Confirmed references must be migrated; uncertain references require acknowledge_uncertain_references:true.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
                         }
                     }
                 }
