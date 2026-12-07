@@ -97,7 +97,7 @@ final class PublicFields
                 $validAfter = false;
             }
             if (!$validAfter) {
-                throw new InvalidArgumentException('CMS edit changes the public metadata contract for ' . $declaration['post_type'] . ':' . $declaration['key'] . '. Reconcile references and explicitly revoke its declaration first.');
+                throw new InvalidArgumentException('CMS edit changes the public metadata contract for ' . $declaration['post_type'] . ':' . $declaration['key'] . '. Reconcile references and explicitly revoke its declaration first.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
         }
     }
@@ -185,7 +185,7 @@ final class PublicFields
                     throw new InvalidArgumentException('Public-field reference scan exceeds its bounds.');
                 }
                 if (preg_match('/\.(?:meta|etch)\.' . preg_quote($key, '/') . '(?![a-zA-Z0-9_-])/', $text)) {
-                    throw new InvalidArgumentException('Saved dynamic content references this metadata key on post ' . $last . '. Migrate references before revoking.');
+                    throw new InvalidArgumentException('Saved dynamic content references this metadata key on post ' . $last . '. Migrate references before revoking.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
                 }
             }
         } while (count($posts) === 100);
