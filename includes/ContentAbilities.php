@@ -157,10 +157,7 @@ final class ContentAbilities
             if (!current_user_can('edit_post_meta', $id, $key) || !empty($definition['show_in_rest'])) {
                 continue;
             }
-            // Protected fields require explicit provider authorization, not merely administrator status.
-            if (is_protected_meta($key, 'post') && !apply_filters('etchwp_mcp_allow_protected_meta', false, 'post', $id, $key)) {
-                continue;
-            }
+            // Native edit_post_meta capability is the authorization boundary.
             if (str_starts_with($key, '_wp_') || str_starts_with($key, '_edit_') || $key === '_thumbnail_id') {
                 continue;
             }
