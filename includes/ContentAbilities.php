@@ -158,6 +158,10 @@ final class ContentAbilities
         if (!$id || ($kind === 'user' ? !get_userdata($id) : get_post_type($id) !== $type) || !current_user_can('edit_' . $kind, $id)) {
             throw new InvalidArgumentException('Native content object permission denied.');
         }
+        if ($kind === 'post' && !self::supportsType($type)) {
+            throw new InvalidArgumentException('Use a supported content type.');
+        }
+        wp_cache_delete($id, $kind . '_meta');
         $definitions = array_replace(get_registered_meta_keys($kind), get_registered_meta_keys($kind, $type));
         $items = [];
         foreach ($definitions as $key => $definition) {
@@ -196,6 +200,9 @@ final class ContentAbilities
             $type = $before['post_type'];
             $kind = $before['meta_type'];
             $clear = $input['action'] === 'clear-native-meta';
+            if ($clear && (empty($input['keys']) || !is_array($input['keys']))) {
+                throw new InvalidArgumentException('Select explicit metadata keys to clear.');
+            }
             $values = $clear ? array_fill_keys($input['keys'] ?? [], null) : ($input['values'] ?? []);
             $restore = $input['action'] === 'restore-native-meta';
             if ($restore) {
@@ -256,11 +263,11 @@ final class ContentAbilities
                     }
                 } else {
                     $normalized = sanitize_meta($key, $value, $kind, $type);
-                    update_metadata($kind, $id, $key, wp_slash($value));
                     $expected = is_scalar($normalized) ? (string) $normalized : $normalized;
                     if ($normalized === null || is_object($normalized)) {
                         throw new InvalidArgumentException('Unsupported normalized metadata representation.');
                     }
+                    update_metadata($kind, $id, $key, wp_slash($value));
                     if (!metadata_exists($kind, $id, $key) || get_metadata($kind, $id, $key, true) !== $expected) {
                         throw new InvalidArgumentException('Native metadata save could not be verified.');
                     }
@@ -289,6 +296,9 @@ final class ContentAbilities
             $input = (array) $input;
             if (strlen(wp_json_encode($input)) > 1048576) {
                 throw new InvalidArgumentException('Content requests are bounded to 1 MiB.');
+            }
+            if (($input['mode'] ?? '') === 'user-meta' && (isset($input['taxonomy']) || !in_array($input['action'] ?? '', ['native-meta', 'clear-native-meta', 'restore-native-meta'], true))) {
+                throw new InvalidArgumentException('User metadata mode supports only native metadata actions.');
             }
             if (isset($input['taxonomy']) && ($taxonomy = get_taxonomy($input['taxonomy'])) && !$taxonomy->show_in_rest) {
                 return NativeTerms::manage($input);
