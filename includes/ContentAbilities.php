@@ -295,6 +295,12 @@ final class ContentAbilities
                     if (is_array($actual) && array_key_exists('raw', $actual)) {
                         $actual = $actual['raw'];
                     }
+                    // REST returns the entire registered metadata map, not just the submitted patch.
+                    if ($key === 'meta' && is_array($value) && is_array($actual)) {
+                        $actual = array_intersect_key($actual, $value);
+                        ksort($actual);
+                        ksort($value);
+                    }
                     if ($key === 'content' ? parse_blocks($actual ?? '') !== parse_blocks($value) : $actual !== $value) {
                         throw new InvalidArgumentException('Native content save transformed an authored field.');
                     }
