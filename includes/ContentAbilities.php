@@ -210,7 +210,7 @@ final class ContentAbilities
             }
             foreach ($values as $key => $value) {
                 $definition = $before['meta'][$key] ?? null;
-                if (!$definition || !$definition['single'] || !current_user_can(($clear || $restore && $value === null) ? 'delete_' . $kind . '_meta' : 'edit_' . $kind . '_meta', $id, $key)) {
+                if (!$definition || !$definition['single'] || count($definition['values']) > 1 || !current_user_can(($clear || $restore && $value === null) ? 'delete_' . $kind . '_meta' : 'edit_' . $kind . '_meta', $id, $key)) {
                     throw new InvalidArgumentException('Metadata key is not authorized or is not single-valued.');
                 }
                 if ($restore && $value !== null) {
@@ -258,6 +258,9 @@ final class ContentAbilities
                     $normalized = sanitize_meta($key, $value, $kind, $type);
                     update_metadata($kind, $id, $key, wp_slash($value));
                     $expected = is_scalar($normalized) ? (string) $normalized : $normalized;
+                    if ($normalized === null || is_object($normalized)) {
+                        throw new InvalidArgumentException('Unsupported normalized metadata representation.');
+                    }
                     if (!metadata_exists($kind, $id, $key) || get_metadata($kind, $id, $key, true) !== $expected) {
                         throw new InvalidArgumentException('Native metadata save could not be verified.');
                     }
@@ -350,6 +353,12 @@ final class ContentAbilities
             }
             if (!$term) {
                 $postType = $input['post_type'] ?? 'post';
+                if (array_key_exists('featured_media', $fields)) {
+                    $media = $fields['featured_media'];
+                    if (!post_type_supports($postType, 'thumbnail') || !is_int($media) || $media < 0 || ($media > 0 && (get_post_type($media) !== 'attachment' || !wp_attachment_is_image($media) || !current_user_can('read_post', $media)))) {
+                        throw new InvalidArgumentException('Featured media requires thumbnail support and a readable image attachment ID, or zero to remove.');
+                    }
+                }
                 if (isset($fields['blocks']) || isset($input['operations'])) {
                     $editor = new BlockEditor($before['document']['content']['raw'] ?? '');
                     $editor->apply(isset($fields['blocks']) ? [['op' => 'replace', 'blocks' => $fields['blocks']]] : $input['operations']);
