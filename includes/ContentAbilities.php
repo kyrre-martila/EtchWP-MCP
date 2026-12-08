@@ -16,7 +16,7 @@ final class ContentAbilities
             'content',
             array_replace(NativeResource::common(), ['post_type' => ['type' => 'string', 'maxLength' => 20], 'statuses' => ['type' => 'array', 'maxItems' => 6, 'items' => ['type' => 'string', 'enum' => ['publish', 'draft', 'pending', 'private', 'future', 'trash']]], 'taxonomy' => ['type' => 'string', 'maxLength' => 32],
             'keys' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'uniqueItems' => true, 'items' => ['type' => 'string', 'pattern' => '^[a-zA-Z0-9_-]{1,64}$']], 'values' => ['type' => 'object'], 'operations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => ['type' => 'object']]]),
-            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
+            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types/native-meta. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
             [self::class, 'inspect'],
             [self::class, 'manage'],
             [self::class, 'canAccess']
@@ -126,6 +126,9 @@ final class ContentAbilities
             if (!isset($input['id'])) {
                 return NativeResource::collection($route, $input, isset($input['taxonomy']) ? [] : ['status' => $input['statuses'] ?? ['publish']]);
             }
+            if (($input['mode'] ?? '') === 'native-meta' && !isset($input['taxonomy'])) {
+                return self::nativeMetaState($input);
+            }
             $state = self::state($input);
             if (isset($input['expected_revision'])) {
                 NativeResource::expect($state, $input);
@@ -138,6 +141,42 @@ final class ContentAbilities
         } catch (\Throwable $error) {
             return NativeResource::failure($error, null, false);
         }
+    }
+
+    /** Discover registered metadata only; never enumerate arbitrary internal database keys. */
+    private static function nativeMetaState(array $input): array
+    {
+        $id = (int) ($input['id'] ?? 0);
+        $type = $input['post_type'] ?? 'post';
+        if (!$id || get_post_type($id) !== $type || !current_user_can('edit_post', $id)) {
+            throw new InvalidArgumentException('Native content object permission denied.');
+        }
+        $definitions = array_replace(get_registered_meta_keys('post'), get_registered_meta_keys('post', $type));
+        $items = [];
+        foreach ($definitions as $key => $definition) {
+            if (!current_user_can('edit_post_meta', $id, $key) || !empty($definition['show_in_rest'])) {
+                continue;
+            }
+            // Protected fields require explicit provider authorization, not merely administrator status.
+            if (is_protected_meta($key, 'post') && !apply_filters('etchwp_mcp_allow_protected_meta', false, 'post', $id, $key)) {
+                continue;
+            }
+            if (str_starts_with($key, '_wp_') || str_starts_with($key, '_edit_') || $key === '_thumbnail_id') {
+                continue;
+            }
+            $items[$key] = [
+                'type' => $definition['type'],
+                'single' => $definition['single'],
+                'description' => $definition['description'] ?? '',
+                'values' => get_post_meta($id, $key, false),
+            ];
+        }
+        ksort($items);
+        $state = ['id' => $id, 'post_type' => $type, 'meta' => $items];
+        if (strlen(wp_json_encode($state)) > 131072) {
+            throw new InvalidArgumentException('Native metadata exceeds the inspection bound.');
+        }
+        return $state + ['revision' => self::opaque($state)];
     }
 
     private static function values(int $id): mixed
