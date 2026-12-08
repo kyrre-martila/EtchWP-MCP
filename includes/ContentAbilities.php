@@ -16,7 +16,7 @@ final class ContentAbilities
             'content',
             array_replace(NativeResource::common(), ['post_type' => ['type' => 'string', 'maxLength' => 20], 'statuses' => ['type' => 'array', 'maxItems' => 6, 'items' => ['type' => 'string', 'enum' => ['publish', 'draft', 'pending', 'private', 'future', 'trash']]], 'taxonomy' => ['type' => 'string', 'maxLength' => 32],
             'keys' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'uniqueItems' => true, 'items' => ['type' => 'string', 'pattern' => '^[a-zA-Z0-9_-]{1,64}$']], 'values' => ['type' => 'object'], 'operations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => ['type' => 'object']]]),
-            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types/native-meta. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
+            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types/native-meta. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update; native-meta/clear-native-meta for registered non-REST single metadata. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
             [self::class, 'inspect'],
             [self::class, 'manage'],
             [self::class, 'canAccess']
@@ -176,6 +176,75 @@ final class ContentAbilities
         return $state + ['revision' => self::opaque($state)];
     }
 
+    private static function manageNativeMeta(array $input): array|WP_Error
+    {
+        $snapshot = null;
+        $dispatched = false;
+        try {
+            $before = self::nativeMetaState($input);
+            if (!hash_equals($before['revision'], $input['expected_revision'] ?? '')) {
+                throw new NativeRevisionConflict($before['revision']);
+            }
+            $id = $before['id'];
+            $type = $before['post_type'];
+            $clear = $input['action'] === 'clear-native-meta';
+            $values = $clear ? array_fill_keys($input['keys'] ?? [], null) : ($input['values'] ?? []);
+            if (!$values || count($values) > 100 || strlen(wp_json_encode($values)) > 65536) {
+                throw new InvalidArgumentException('Select one to 100 registered metadata keys within 64 KiB.');
+            }
+            foreach ($values as $key => $value) {
+                $definition = $before['meta'][$key] ?? null;
+                if (!$definition || !$definition['single'] || !current_user_can($clear ? 'delete_post_meta' : 'edit_post_meta', $id, $key)) {
+                    throw new InvalidArgumentException('Metadata key is not authorized or is not single-valued.');
+                }
+                if (!$clear) {
+                    $valid = match ($definition['type']) {
+                        'string' => is_string($value),
+                        'integer' => is_int($value),
+                        'number' => is_int($value) || is_float($value),
+                        'boolean' => is_bool($value),
+                        'array' => is_array($value) && array_is_list($value),
+                        'object' => is_array($value) && !array_is_list($value),
+                        default => false,
+                    };
+                    if (!$valid) {
+                        throw new InvalidArgumentException('Value does not match registered metadata type.');
+                    }
+                }
+            }
+            if (!empty($input['dry_run'])) {
+                return ['dry_run' => true, 'changed' => false, 'revision' => $before['revision']];
+            }
+            $snapshot = NativeResource::snapshot('native-post-meta', $type . '/' . $id, array_intersect_key($before['meta'], $values));
+            if (self::nativeMetaState($input)['revision'] !== $before['revision']) {
+                throw new InvalidArgumentException('Metadata changed before save; reinspect.');
+            }
+            foreach ($values as $key => $value) {
+                if (!current_user_can('edit_post', $id) || !current_user_can($clear ? 'delete_post_meta' : 'edit_post_meta', $id, $key)) {
+                    throw new InvalidArgumentException('Metadata permissions changed before save.');
+                }
+                MutationGuard::check();
+                $dispatched = true;
+                if ($clear) {
+                    delete_post_meta($id, $key);
+                    if (metadata_exists('post', $id, $key)) {
+                        throw new InvalidArgumentException('Native metadata deletion failed.');
+                    }
+                } else {
+                    $normalized = sanitize_meta($key, $value, 'post', $type);
+                    update_post_meta($id, $key, wp_slash($value));
+                    $expected = is_scalar($normalized) ? (string) $normalized : $normalized;
+                    if (!metadata_exists('post', $id, $key) || get_post_meta($id, $key, true) !== $expected) {
+                        throw new InvalidArgumentException('Native metadata save could not be verified.');
+                    }
+                }
+            }
+            return ['id' => $id, 'changed' => true, 'snapshot_id' => $snapshot, 'revision' => self::nativeMetaState($input)['revision']];
+        } catch (\Throwable $error) {
+            return NativeResource::failure($error, $snapshot, $dispatched);
+        }
+    }
+
     private static function values(int $id): mixed
     {
         // This optional Etch feature does not disable core content CRUD.
@@ -198,6 +267,9 @@ final class ContentAbilities
                 return NativeTerms::manage($input);
             }
             $action = $input['action'] ?? '';
+            if (in_array($action, ['native-meta', 'clear-native-meta'], true) && !isset($input['taxonomy'])) {
+                return self::manageNativeMeta($input);
+            }
             $term = isset($input['taxonomy']);
             if (!$term && ($input['post_type'] ?? 'post') === 'page' && $action !== 'terms') {
                 throw new InvalidArgumentException('Use manage-page/edit-page for pages.');
