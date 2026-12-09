@@ -128,7 +128,7 @@ final class UserAbilities
                     throw new InvalidArgumentException('User profile fields must be bounded strings.');
                 }
             }
-            if (isset($fields['email']) && (!is_email($fields['email']) || sanitize_email($fields['email']) !== $fields['email'])) {
+            if (isset($fields['email']) && $fields['email'] !== '' && (!is_email($fields['email']) || sanitize_email($fields['email']) !== $fields['email'])) {
                 throw new InvalidArgumentException('Invalid email address.');
             }
             $id = (int) ($input['id'] ?? 0);
@@ -138,8 +138,11 @@ final class UserAbilities
                     throw new InvalidArgumentException('User creation supports single-site WordPress only.');
                 }
                 $login = $fields['username'] ?? '';
-                if (!$login || strlen($login) > 60 || !validate_username($login) || sanitize_user($login, true) !== $login || username_exists($login) || empty($fields['email']) || email_exists($fields['email'])) {
-                    throw new InvalidArgumentException('Provide a unique valid username and email.');
+                if (!$login || strlen($login) > 60 || !validate_username($login) || sanitize_user($login, true) !== $login || username_exists($login) || (!empty($fields['email']) && email_exists($fields['email']))) {
+                    throw new InvalidArgumentException('Provide a unique valid username and, if supplied, a unique email.');
+                }
+                if (!empty($input['notify']) && empty($fields['email'])) {
+                    throw new InvalidArgumentException('Welcome notification requires an email address.');
                 }
                 $role = $fields['role'] ?? 'subscriber';
                 if (!isset(get_editable_roles()[$role]) || ($role !== 'subscriber' && !current_user_can('promote_users'))) {
@@ -228,8 +231,8 @@ final class UserAbilities
                 if (is_multisite() || $id === get_current_user_id() || !current_user_can('delete_user', $id) || empty($input['confirm_delete']) || !$recipient || $recipient === $id || !get_userdata($recipient) || !current_user_can('edit_user', $recipient)) {
                     throw new InvalidArgumentException('Deletion requires permission, explicit confirmation and a different valid content recipient on single-site WordPress.');
                 }
-            } elseif (empty($input['notify'])) {
-                throw new InvalidArgumentException('Password reset requires explicit notification consent.');
+            } elseif (empty($input['notify']) || !is_email($user->user_email)) {
+                throw new InvalidArgumentException('Password reset requires an email address and explicit notification consent.');
             }
             if (!empty($input['dry_run'])) {
                 return ['dry_run' => true, 'changed' => false];
