@@ -43,4 +43,15 @@ metadataCheck(!is_wp_error($result) && get_user_meta(1, 'fixture_phone', true) =
 $after = $read->execute($userTarget);
 $result = $write->execute($userTarget + ['action' => 'clear-native-meta', 'expected_revision' => $after['revision'], 'keys' => ['fixture_phone']]);
 metadataCheck(!is_wp_error($result) && !metadata_exists('user', 1, 'fixture_phone'), 'User metadata cleared');
+$image = wp_insert_attachment(['post_title' => 'Image fixture', 'post_mime_type' => 'image/png', 'post_status' => 'inherit'], false, $id);
+$second = wp_insert_attachment(['post_title' => 'Second image fixture', 'post_mime_type' => 'image/png', 'post_status' => 'inherit'], false, $id);
+$contentTarget = ['post_type' => 'meta_fixture', 'id' => $id];
+foreach ([$image, $second, 0] as $media) {
+    $before = $read->execute($contentTarget);
+    metadataCheck(!is_wp_error($before), 'CPT document inspection before featured image update');
+    $result = $write->execute($contentTarget + ['action' => 'update', 'expected_revision' => $before['revision'], 'fields' => ['featured_media' => $media]]);
+    metadataCheck(!is_wp_error($result) && (int) get_post_thumbnail_id($id) === $media, 'Featured image set, replaced or removed: ' . $media);
+}
+wp_delete_attachment($image, true);
+wp_delete_attachment($second, true);
 wp_delete_post($id, true);
