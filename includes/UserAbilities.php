@@ -77,6 +77,9 @@ final class UserAbilities
         $snapshot = null;
         try {
             $input = (array) $input;
+            if (is_multisite()) {
+                throw new InvalidArgumentException('User mutations are currently supported on single-site WordPress only.');
+            }
             $action = $input['action'] ?? '';
             if (in_array($action, ['delete', 'reset-password'], true)) {
                 return self::accountAction($input);
@@ -120,6 +123,7 @@ final class UserAbilities
                     throw new InvalidArgumentException('Role assignment denied.');
                 }
                 $payload = ['user_login' => $login, 'role' => $role, 'user_pass' => $fields['password'] ?? wp_generate_password(32, true, true)];
+                $fields['role'] = $role;
             } else {
                 $user = get_userdata($id);
                 if (!$user || !current_user_can('edit_user', $id) || !empty($input['notify'])) {
@@ -150,6 +154,8 @@ final class UserAbilities
                 return ['dry_run' => true, 'changed' => false];
             }
             if (!$create) {
+                clean_user_cache($id);
+                NativeResource::expect(self::profile(get_userdata($id)), $input);
                 $snapshot = NativeResource::snapshot('users', (string) $id, $before);
             }
             MutationGuard::check();
@@ -159,6 +165,7 @@ final class UserAbilities
             if (is_wp_error($result)) {
                 throw new InvalidArgumentException('Native user write failed.');
             }
+            clean_user_cache($result);
             $after = self::profile(get_userdata($result));
             foreach ($fields as $key => $value) {
                 if ($key === 'password') {
@@ -176,6 +183,7 @@ final class UserAbilities
             return NativeResource::failure($error, $snapshot, $dispatched);
         }
     }
+
     private static function accountAction(array $input): array|WP_Error
     {
         $dispatched = false;
