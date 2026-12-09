@@ -376,7 +376,12 @@ final class ContentAbilities
                     unset($fields['blocks']);
                 }
                 $content = $fields['content'] ?? $before['document']['content']['raw'] ?? '';
-                DynamicPolicy::document(parse_blocks($content), $postType);
+                $contentBlocks = parse_blocks($content);
+                ScriptPolicy::requireForChange(parse_blocks($before['document']['content']['raw'] ?? ''), $contentBlocks);
+                if ($action === 'restore' && ScriptPolicy::inventory($contentBlocks)) {
+                    ScriptPolicy::requirePermission();
+                }
+                DynamicPolicy::document($contentBlocks, $postType);
                 $fields['status'] ??= $action === 'create' ? 'draft' : ($before['document']['status'] ?? 'draft');
                 if ($fields['status'] === 'future') {
                     $date = rest_get_date_with_gmt($fields['date'] ?? $before['document']['date'] ?? '');
