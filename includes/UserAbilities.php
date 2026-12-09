@@ -35,6 +35,14 @@ final class UserAbilities
         ];
     }
 
+    private static function requireEditableRoles(WP_User $user): void
+    {
+        require_once ABSPATH . 'wp-admin/includes/user.php';
+        if (array_diff($user->roles, array_keys(get_editable_roles()))) {
+            throw new InvalidArgumentException('Existing user roles are not editable.');
+        }
+    }
+
     public static function inspect(mixed $input): array|WP_Error
     {
         try {
@@ -85,7 +93,7 @@ final class UserAbilities
                 return self::accountAction($input);
             }
             $create = $action === 'create';
-            if (!$create && ($input['action'] ?? '') !== 'update') {
+            if (!$create && !in_array($action, ['update', 'restore'], true)) {
                 throw new InvalidArgumentException('Only create and update are supported.');
             }
             if (!current_user_can('list_users') || ($create && !current_user_can('create_users'))) {
@@ -93,6 +101,21 @@ final class UserAbilities
             }
             require_once ABSPATH . 'wp-admin/includes/user.php';
             $fields = (array) ($input['fields'] ?? []);
+            if ($action === 'restore') {
+                $target = get_userdata((int) ($input['id'] ?? 0));
+                if (!$target || !current_user_can('edit_user', $target->ID) || $fields || empty($input['snapshot_id'])) {
+                    throw new InvalidArgumentException('Restore requires an editable user and matching snapshot.');
+                }
+                self::requireEditableRoles($target);
+                $saved = NativeResource::restore('users', $input['snapshot_id'], (string) $target->ID);
+                $fields = array_intersect_key($saved, array_flip(['email', 'first_name', 'last_name', 'display_name']));
+                if ($saved['roles'] !== array_values($target->roles)) {
+                    if (count($saved['roles']) !== 1) {
+                        throw new InvalidArgumentException('Restoring multiple or empty roles is not supported.');
+                    }
+                    $fields['role'] = $saved['roles'][0];
+                }
+            }
             $allowed = ['email', 'first_name', 'last_name', 'display_name', 'role'];
             if ($create) {
                 $allowed = array_merge($allowed, ['username', 'password']);
@@ -129,10 +152,14 @@ final class UserAbilities
                 if (!$user || !current_user_can('edit_user', $id) || !empty($input['notify'])) {
                     throw new InvalidArgumentException('User update permission denied or unsupported notification.');
                 }
+                self::requireEditableRoles($user);
                 $before = self::profile($user);
                 NativeResource::expect($before, $input);
                 $payload = ['ID' => $id];
                 if (isset($fields['role'])) {
+                    if (count($user->roles) !== 1) {
+                        throw new InvalidArgumentException('Role replacement requires exactly one existing role.');
+                    }
                     if ($id === get_current_user_id() || !current_user_can('promote_user', $id) || !isset(get_editable_roles()[$fields['role']])) {
                         throw new InvalidArgumentException('Role assignment denied.');
                     }
@@ -193,6 +220,7 @@ final class UserAbilities
             if (!$user || !current_user_can('list_users') || !current_user_can('edit_user', $id)) {
                 throw new InvalidArgumentException('User permission denied.');
             }
+            self::requireEditableRoles($user);
             NativeResource::expect(self::profile($user), $input);
             $delete = $input['action'] === 'delete';
             if ($delete) {
