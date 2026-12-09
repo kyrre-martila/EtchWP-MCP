@@ -46,4 +46,21 @@ rejected(static fn() => ScriptPolicy::normalize($native));
 rejected(static fn() => ScriptPolicy::requireForChange([], [$block]));
 rejected(static fn() => ScriptPolicy::requireForChange([$block], []));
 ScriptPolicy::requireForChange([$block], [$block]);
+function get_post(int $id): ?object
+{
+    return isset($GLOBALS['referencePosts'][$id]) ? (object) ['post_content' => (string) $id] : null;
+}
+
+function parse_blocks(string $content): array
+{
+    return $GLOBALS['referencePosts'][(int) $content] ?? [];
+}
+
+$reference = ['blockName' => 'etch/component', 'attrs' => ['ref' => 1], 'innerBlocks' => []];
+$referencePosts = [1 => [$block]];
+check(array_sum(ScriptPolicy::effectiveInventory([$reference])) === 1);
+rejected(static fn() => ScriptPolicy::requireForChange([], [$reference]));
+ScriptPolicy::requireForChange([$reference], [$reference]);
+$referencePosts[1] = [$reference];
+rejected(static fn() => ScriptPolicy::effectiveInventory([$reference]));
 echo "Script policy regression tests passed.\n";
