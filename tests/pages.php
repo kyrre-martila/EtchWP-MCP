@@ -219,3 +219,25 @@ $replace = goodPage('edit-page', ['id' => $copy['id'], 'expected_revision' => pa
 pageCheck($replace['changed'] && parse_blocks(get_post($copy['id'])->post_content)[0]['attrs']['tag'] === 'main', 'Explicit complete native page replacement works');
 require __DIR__ . "/page-review.php";
 echo "Completed native page fixture tests\n";
+
+// Exercise native script persistence through the actual page abilities.
+$scriptPage = goodPage('manage-page', ['action' => 'create', 'fields' => ['title' => 'Native script fixture']]);
+$scriptId = $scriptPage['id'];
+$scriptBlock = nativeElement('div');
+$scriptSource = 'console.log("native-script-fixture");';
+$scriptBlock['attrs']['script'] = ['source' => $scriptSource];
+$scriptOps = [['op' => 'insert', 'block' => $scriptBlock]];
+$denied = callPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => $scriptOps]);
+pageCheck(is_wp_error($denied), 'Native script authoring is denied without site opt-in');
+define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
+goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => $scriptOps]);
+$storedScript = parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'];
+pageCheck($storedScript === ['code' => base64_encode($scriptSource)], 'Readable script persists in native Etch format');
+$scriptRead = goodPage('inspect-page', ['id' => $scriptId]);
+pageCheck($scriptRead['items'][0]['script_source'] === $scriptSource, 'Inspection exposes readable native script');
+goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => [
+    ['op' => 'update', 'target' => [0], 'patch' => ['attributes' => ['class' => 'script-fixture']]],
+]]);
+pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Ordinary editing preserves native script bytes');
+goodPage('manage-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'action' => 'publish']);
+pageCheck(get_post_status($scriptId) === 'publish', 'Authorized native script page can be published');
