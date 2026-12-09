@@ -393,7 +393,7 @@ final class PageAbilities
         if ($post && ($action === 'duplicate' || $action === 'restore_revision' || $action === 'restore' || in_array($status, ['publish', 'private', 'future'], true))) {
             try {
                 $lifecycleBlocks = parse_blocks($action === 'restore_revision' ? $revision->post_content : $post->post_content);
-                if (in_array($action, ['duplicate', 'restore_revision', 'restore'], true) && ScriptPolicy::inventory($lifecycleBlocks)) {
+                if ((in_array($action, ['duplicate', 'restore_revision', 'restore'], true) || in_array($status, ['publish', 'private', 'future'], true)) && ScriptPolicy::effectiveInventory($lifecycleBlocks)) {
                     ScriptPolicy::requirePermission();
                 }
                 DynamicPolicy::document($lifecycleBlocks, 'page');
@@ -401,7 +401,11 @@ final class PageAbilities
                 if ($templateSlug && $templateSlug !== 'default') {
                     $template = get_block_template(get_stylesheet() . '//' . $templateSlug, 'wp_template');
                     if ($template) {
-                        DynamicPolicy::document(parse_blocks($template->content), 'page');
+                        $templateBlocks = parse_blocks($template->content);
+                        if (ScriptPolicy::effectiveInventory($templateBlocks)) {
+                            ScriptPolicy::requirePermission();
+                        }
+                        DynamicPolicy::document($templateBlocks, 'page');
                     }
                 }
             } catch (InvalidArgumentException | \TypeError $error) {
