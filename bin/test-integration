@@ -89,6 +89,9 @@ docker exec "$wp" php /tmp/concurrency.php
 docker cp tests/acss-validator-contract.php "$wp:/tmp/acss-validator-contract.php"
 docker exec "$wp" php /tmp/acss-validator-contract.php
 
+docker cp tests/native-meta-crud.php "$wp:/tmp/native-meta-crud.php"
+docker exec "$wp" php /tmp/native-meta-crud.php
+
 # Real TLS in the disposable container; no production HTTP bypass in the plugin.
 docker exec "$wp" openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
     -keyout /etc/ssl/private/ssl-cert-snakeoil.key \
