@@ -49,8 +49,8 @@ final class BlockEditor
             throw new InvalidArgumentException('Supply 1–100 operations, at most 1 MiB.');
         }
         $summary = [];
-        $beforeScripts = $this->tree;
         foreach ($operations as $op) {
+            $beforeScripts = $this->tree;
             $kind = $op['op'] ?? '';
             $allowed = match ($kind) {
                 'insert' => ['op', 'parent', 'index', 'block', 'as'],
@@ -69,6 +69,7 @@ final class BlockEditor
                 if (!is_array($blocks) || !array_is_list($blocks)) {
                     throw new InvalidArgumentException('replace requires a blocks array.');
                 }
+                $blocks = array_map([self::class, 'normalizeScripts'], $blocks);
                 foreach ($blocks as $block) {
                     self::validateNew($block);
                 }
@@ -77,6 +78,7 @@ final class BlockEditor
                 $this->identify($this->tree, 0, $count);
             } elseif ($kind === 'insert') {
                 $block = $op['block'] ?? [];
+                $block = self::normalizeScripts($block);
                 self::validateNew($block);
                 $blocks = [$block];
                 $count = 0;
@@ -85,8 +87,12 @@ final class BlockEditor
             } else {
                 $path = $this->resolve($op['target'] ?? null);
                 $block = $this->at($path);
+                if (in_array($kind, ['move', 'duplicate', 'remove', 'replace-node'], true) && ScriptPolicy::inventory([$block])) {
+                    ScriptPolicy::requirePermission();
+                }
                 if ($kind === 'replace-node') {
                     $replacement = $op['block'] ?? [];
+                    $replacement = self::normalizeScripts($replacement);
                     self::validateNew($replacement);
                     $replacementList = [$replacement];
                     $count = 0;
@@ -125,7 +131,7 @@ final class BlockEditor
                                 ScriptPolicy::requirePermission();
                                 unset($attrs[$key]);
                             } else {
-                                $attrs[$key] = $value;
+                                $attrs[$key] = $key === 'script' ? ScriptPolicy::normalize($value) : $value;
                             }
                         }
                     }
@@ -289,6 +295,15 @@ final class BlockEditor
             }
             $this->refs[$ref] = $block['_handle'];
         }
+    }
+
+    private static function normalizeScripts(array $block): array
+    {
+        if (array_key_exists('script', $block['attrs'] ?? [])) {
+            $block['attrs']['script'] = ScriptPolicy::normalize($block['attrs']['script']);
+        }
+        $block['innerBlocks'] = array_map([self::class, 'normalizeScripts'], $block['innerBlocks'] ?? []);
+        return $block;
     }
 
     private static function validateNew(array $block, int $depth = 0): void
