@@ -16,7 +16,7 @@ final class ContentAbilities
             'content',
             array_replace(NativeResource::common(), ['post_type' => ['type' => 'string', 'maxLength' => 20], 'statuses' => ['type' => 'array', 'maxItems' => 6, 'items' => ['type' => 'string', 'enum' => ['publish', 'draft', 'pending', 'private', 'future', 'trash']]], 'taxonomy' => ['type' => 'string', 'maxLength' => 32],
             'keys' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'uniqueItems' => true, 'items' => ['type' => 'string', 'pattern' => '^[a-zA-Z0-9_-]{1,64}$']], 'values' => ['type' => 'object'], 'operations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => ['type' => 'object']]]),
-            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
+            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types/native-meta/user-meta. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update; native-meta/clear-native-meta/restore-native-meta for registered non-REST single metadata. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
             [self::class, 'inspect'],
             [self::class, 'manage'],
             [self::class, 'canAccess']
@@ -29,6 +29,9 @@ final class ContentAbilities
             return false;
         }
         $input = (array) $input;
+        if (($input['mode'] ?? '') === 'user-meta') {
+            return !empty($input['id']) && current_user_can('edit_user', (int) $input['id']);
+        }
         $taxonomy = isset($input['taxonomy']);
         $name = $input['taxonomy'] ?? $input['post_type'] ?? 'post';
         $object = $taxonomy ? get_taxonomy($name) : get_post_type_object($name);
@@ -119,12 +122,18 @@ final class ContentAbilities
             if (isset($input['taxonomy']) && ($taxonomy = get_taxonomy($input['taxonomy'])) && !$taxonomy->show_in_rest) {
                 return NativeTerms::inspect($input);
             }
+            if (($input['mode'] ?? '') === 'user-meta' && !isset($input['taxonomy'])) {
+                return self::nativeMetaState($input);
+            }
             $route = self::route($input);
             if (($input['mode'] ?? '') === 'block-types') {
                 return CoreBlocks::catalogue();
             }
             if (!isset($input['id'])) {
                 return NativeResource::collection($route, $input, isset($input['taxonomy']) ? [] : ['status' => $input['statuses'] ?? ['publish']]);
+            }
+            if (($input['mode'] ?? '') === 'native-meta' && !isset($input['taxonomy'])) {
+                return self::nativeMetaState($input);
             }
             $state = self::state($input);
             if (isset($input['expected_revision'])) {
@@ -137,6 +146,136 @@ final class ContentAbilities
             return $state + ['revision' => NativeResource::revision($state)];
         } catch (\Throwable $error) {
             return NativeResource::failure($error, null, false);
+        }
+    }
+
+    /** Discover registered metadata only; never enumerate arbitrary internal database keys. */
+    private static function nativeMetaState(array $input): array
+    {
+        $id = (int) ($input['id'] ?? 0);
+        $kind = ($input['mode'] ?? '') === 'user-meta' ? 'user' : 'post';
+        $type = $kind === 'user' ? '' : ($input['post_type'] ?? 'post');
+        if (!$id || ($kind === 'user' ? !get_userdata($id) : get_post_type($id) !== $type) || !current_user_can('edit_' . $kind, $id)) {
+            throw new InvalidArgumentException('Native content object permission denied.');
+        }
+        if ($kind === 'post' && !self::supportsType($type)) {
+            throw new InvalidArgumentException('Use a supported content type.');
+        }
+        wp_cache_delete($id, $kind . '_meta');
+        $definitions = array_replace(get_registered_meta_keys($kind), get_registered_meta_keys($kind, $type));
+        $items = [];
+        foreach ($definitions as $key => $definition) {
+            if (!current_user_can('edit_' . $kind . '_meta', $id, $key) || !empty($definition['show_in_rest'])) {
+                continue;
+            }
+            // Native edit_post_meta capability is the authorization boundary.
+            if (str_starts_with($key, '_wp_') || str_starts_with($key, '_edit_') || $key === '_thumbnail_id' || ($kind === 'user' && (in_array($key, ['session_tokens', '_application_passwords', 'user_pass', 'user_activation_key', 'capabilities', 'user_level'], true) || preg_match('/(?:capabilities|user_level)$/', $key)))) {
+                continue;
+            }
+            $items[$key] = [
+                'type' => $definition['type'],
+                'single' => $definition['single'],
+                'description' => $definition['description'] ?? '',
+                'values' => metadata_exists($kind, $id, $key) ? get_metadata($kind, $id, $key, false) : [],
+            ];
+        }
+        ksort($items);
+        $state = ['id' => $id, 'post_type' => $type, 'meta_type' => $kind, 'meta' => $items];
+        if (strlen(wp_json_encode($state)) > 131072) {
+            throw new InvalidArgumentException('Native metadata exceeds the inspection bound.');
+        }
+        return $state + ['revision' => self::opaque($state)];
+    }
+
+    private static function manageNativeMeta(array $input): array|WP_Error
+    {
+        $snapshot = null;
+        $dispatched = false;
+        try {
+            $before = self::nativeMetaState($input);
+            if (!hash_equals($before['revision'], $input['expected_revision'] ?? '')) {
+                throw new NativeRevisionConflict($before['revision']);
+            }
+            $id = $before['id'];
+            $type = $before['post_type'];
+            $kind = $before['meta_type'];
+            $clear = $input['action'] === 'clear-native-meta';
+            if ($clear && (empty($input['keys']) || !is_array($input['keys']))) {
+                throw new InvalidArgumentException('Select explicit metadata keys to clear.');
+            }
+            $values = $clear ? array_fill_keys($input['keys'] ?? [], null) : ($input['values'] ?? []);
+            $restore = $input['action'] === 'restore-native-meta';
+            if ($restore) {
+                $backup = NativeResource::restore('native-' . $kind . '-meta', $input['snapshot_id'] ?? '', $type . '/' . $id);
+                $values = [];
+                foreach ($backup as $key => $definition) {
+                    $values[$key] = $definition['values'][0] ?? null;
+                }
+            }
+            if (!$values || count($values) > 100 || strlen(wp_json_encode($values)) > 65536) {
+                throw new InvalidArgumentException('Select one to 100 registered metadata keys within 64 KiB.');
+            }
+            foreach ($values as $key => $value) {
+                $definition = $before['meta'][$key] ?? null;
+                if (!$definition || !$definition['single'] || count($definition['values']) > 1 || !current_user_can(($clear || $restore && $value === null) ? 'delete_' . $kind . '_meta' : 'edit_' . $kind . '_meta', $id, $key)) {
+                    throw new InvalidArgumentException('Metadata key is not authorized or is not single-valued.');
+                }
+                if ($restore && $value !== null) {
+                    $values[$key] = $value = match ($definition['type']) {
+                        'integer' => (int) $value,
+                        'number' => (float) $value,
+                        'boolean' => (bool) $value,
+                        default => $value,
+                    };
+                }
+                if (!$clear && !($restore && $value === null)) {
+                    $valid = match ($definition['type']) {
+                        'string' => is_string($value),
+                        'integer' => is_int($value),
+                        'number' => is_int($value) || is_float($value),
+                        'boolean' => is_bool($value),
+                        'array' => is_array($value) && array_is_list($value),
+                        'object' => is_array($value) && !array_is_list($value),
+                        default => false,
+                    };
+                    if (!$valid) {
+                        throw new InvalidArgumentException('Value does not match registered metadata type.');
+                    }
+                }
+            }
+            if (!empty($input['dry_run'])) {
+                return ['dry_run' => true, 'changed' => false, 'revision' => $before['revision']];
+            }
+            $snapshot = NativeResource::snapshot('native-' . $kind . '-meta', $type . '/' . $id, array_intersect_key($before['meta'], $values));
+            if (self::nativeMetaState($input)['revision'] !== $before['revision']) {
+                throw new InvalidArgumentException('Metadata changed before save; reinspect.');
+            }
+            foreach ($values as $key => $value) {
+                if (!current_user_can('edit_' . $kind, $id) || !current_user_can(($clear || $restore && $value === null) ? 'delete_' . $kind . '_meta' : 'edit_' . $kind . '_meta', $id, $key)) {
+                    throw new InvalidArgumentException('Metadata permissions changed before save.');
+                }
+                MutationGuard::check();
+                $dispatched = true;
+                if ($clear || $restore && $value === null) {
+                    delete_metadata($kind, $id, $key);
+                    if (metadata_exists($kind, $id, $key)) {
+                        throw new InvalidArgumentException('Native metadata deletion failed.');
+                    }
+                } else {
+                    $normalized = sanitize_meta($key, $value, $kind, $type);
+                    $expected = is_scalar($normalized) ? (string) $normalized : $normalized;
+                    if ($normalized === null || is_object($normalized)) {
+                        throw new InvalidArgumentException('Unsupported normalized metadata representation.');
+                    }
+                    update_metadata($kind, $id, $key, wp_slash($value));
+                    if (!metadata_exists($kind, $id, $key) || get_metadata($kind, $id, $key, true) !== $expected) {
+                        throw new InvalidArgumentException('Native metadata save could not be verified.');
+                    }
+                }
+            }
+            return ['id' => $id, 'changed' => true, 'snapshot_id' => $snapshot, 'revision' => self::nativeMetaState($input)['revision']];
+        } catch (\Throwable $error) {
+            return NativeResource::failure($error, $snapshot, $dispatched);
         }
     }
 
@@ -158,10 +297,16 @@ final class ContentAbilities
             if (strlen(wp_json_encode($input)) > 1048576) {
                 throw new InvalidArgumentException('Content requests are bounded to 1 MiB.');
             }
+            if (($input['mode'] ?? '') === 'user-meta' && (isset($input['taxonomy']) || !in_array($input['action'] ?? '', ['native-meta', 'clear-native-meta', 'restore-native-meta'], true))) {
+                throw new InvalidArgumentException('User metadata mode supports only native metadata actions.');
+            }
             if (isset($input['taxonomy']) && ($taxonomy = get_taxonomy($input['taxonomy'])) && !$taxonomy->show_in_rest) {
                 return NativeTerms::manage($input);
             }
             $action = $input['action'] ?? '';
+            if (in_array($action, ['native-meta', 'clear-native-meta', 'restore-native-meta'], true) && !isset($input['taxonomy'])) {
+                return self::manageNativeMeta($input);
+            }
             $term = isset($input['taxonomy']);
             if (!$term && ($input['post_type'] ?? 'post') === 'page' && $action !== 'terms') {
                 throw new InvalidArgumentException('Use manage-page/edit-page for pages.');
@@ -218,6 +363,12 @@ final class ContentAbilities
             }
             if (!$term) {
                 $postType = $input['post_type'] ?? 'post';
+                if (array_key_exists('featured_media', $fields)) {
+                    $media = $fields['featured_media'];
+                    if (!post_type_supports($postType, 'thumbnail') || !is_int($media) || $media < 0 || ($media > 0 && (get_post_type($media) !== 'attachment' || !wp_attachment_is_image($media) || !current_user_can('read_post', $media)))) {
+                        throw new InvalidArgumentException('Featured media requires thumbnail support and a readable image attachment ID, or zero to remove.');
+                    }
+                }
                 if (isset($fields['blocks']) || isset($input['operations'])) {
                     $editor = new BlockEditor($before['document']['content']['raw'] ?? '');
                     $editor->apply(isset($fields['blocks']) ? [['op' => 'replace', 'blocks' => $fields['blocks']]] : $input['operations']);
@@ -294,6 +445,12 @@ final class ContentAbilities
                     $actual = $after['document'][$key] ?? null;
                     if (is_array($actual) && array_key_exists('raw', $actual)) {
                         $actual = $actual['raw'];
+                    }
+                    // REST returns the entire registered metadata map, not just the submitted patch.
+                    if ($key === 'meta' && is_array($value) && is_array($actual)) {
+                        $actual = array_intersect_key($actual, $value);
+                        ksort($actual);
+                        ksort($value);
                     }
                     if ($key === 'content' ? parse_blocks($actual ?? '') !== parse_blocks($value) : $actual !== $value) {
                         throw new InvalidArgumentException('Native content save transformed an authored field.');
