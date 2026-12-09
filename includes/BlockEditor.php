@@ -49,6 +49,7 @@ final class BlockEditor
             throw new InvalidArgumentException('Supply 1–100 operations, at most 1 MiB.');
         }
         $summary = [];
+        $beforeScripts = $this->tree;
         foreach ($operations as $op) {
             $kind = $op['op'] ?? '';
             $allowed = match ($kind) {
@@ -101,7 +102,7 @@ final class BlockEditor
                     unset($node);
                 } elseif ($kind === 'update') {
                     $patch = $op['patch'] ?? null;
-                    if (!is_array($patch) || array_diff(array_keys($patch), ['content', 'tag', 'attributes', 'styles', 'ref', 'name', 'target', 'loopId', 'loopParams', 'itemId', 'indexId', 'condition', 'conditionString'])) {
+                    if (!is_array($patch) || array_diff(array_keys($patch), ['content', 'tag', 'attributes', 'styles', 'ref', 'name', 'target', 'loopId', 'loopParams', 'itemId', 'indexId', 'condition', 'conditionString', 'script'])) {
                         throw new InvalidArgumentException('patch supports content, tag, attributes and styles.');
                     }
                     $attrs = $block['attrs'];
@@ -120,7 +121,12 @@ final class BlockEditor
                                 }
                             }
                         } else {
-                            $attrs[$key] = $value;
+                            if ($key === 'script' && $value === null) {
+                                ScriptPolicy::requirePermission();
+                                unset($attrs[$key]);
+                            } else {
+                                $attrs[$key] = $value;
+                            }
                         }
                     }
                     $this->validateResult($block, $attrs);
@@ -151,6 +157,7 @@ final class BlockEditor
             if (array_diff_key($this->hierarchyViolations(), $this->existingViolations)) {
                 throw new InvalidArgumentException('The operation creates an invalid HTML hierarchy or nested interactive content.');
             }
+            ScriptPolicy::requireForChange($beforeScripts, $this->tree);
             $summary[] = ['op' => $kind];
             $content = $this->content();
             if (strlen($content) > self::MAX_BYTES) {
@@ -558,12 +565,15 @@ final class BlockEditor
             return;
         }
         $keys = match ($name) {
-            'etch/element', 'etch/dynamic-element' => ['tag', 'attributes', 'styles'],
+            'etch/element', 'etch/dynamic-element' => ['tag', 'attributes', 'styles', 'script'],
             'etch/text' => ['content'],
             default => throw new InvalidArgumentException('Authoring supports etch/element and etch/text; other blocks are preserved.'),
         };
         if (array_diff(array_keys($attrs), $keys)) {
             throw new InvalidArgumentException('Unsupported authored block attribute.');
+        }
+        if (array_key_exists('script', $attrs)) {
+            ScriptPolicy::validate($attrs['script']);
         }
         if ($name === 'etch/text') {
             if (!$patch || array_key_exists('content', $attrs)) {
