@@ -83,9 +83,55 @@ final class ScriptPolicy
         return $scripts;
     }
 
+    /** Resolve executable content through native reusable references, with a bounded graph. */
+    public static function effectiveInventory(array $blocks, int $depth = 0, ?int &$budget = null, array $stack = []): array
+    {
+        $budget ??= 10000;
+        if ($depth > 32 || ($budget -= count($blocks)) < 0) {
+            throw new InvalidArgumentException('Native script reference graph exceeds its limits.');
+        }
+        $scripts = [];
+        foreach ($blocks as $block) {
+            $attrs = $block['attrs'] ?? [];
+            $name = $block['blockName'] ?? '';
+            $children = $block['innerBlocks'] ?? [];
+            $local = $block;
+            $local['innerBlocks'] = [];
+            $found = self::inventory([$local]);
+            $reference = null;
+            $content = null;
+            if (in_array($name, ['etch/component', 'core/block', 'core/navigation'], true) && !empty($attrs['ref'])) {
+                $reference = 'post:' . (int) $attrs['ref'];
+                $post = get_post((int) $attrs['ref']);
+                $content = $post ? $post->post_content : null;
+            } elseif ($name === 'core/template-part') {
+                $reference = ($attrs['theme'] ?? get_stylesheet()) . '//' . ($attrs['slug'] ?? '');
+                $part = get_block_template($reference, 'wp_template_part');
+                $content = $part ? $part->content : null;
+            }
+            if ($content !== null) {
+                if (in_array($reference, $stack, true)) {
+                    throw new InvalidArgumentException('Native script reference cycle detected.');
+                }
+                foreach (self::effectiveInventory(parse_blocks($content), $depth + 1, $budget, [...$stack, $reference]) as $key => $count) {
+                    $signature = hash('sha256', $reference . ':' . $key);
+                    $found[$signature] = ($found[$signature] ?? 0) + $count;
+                }
+            }
+            foreach (self::effectiveInventory($children, $depth + 1, $budget, $stack) as $key => $count) {
+                $found[$key] = ($found[$key] ?? 0) + $count;
+            }
+            foreach ($found as $key => $count) {
+                $scripts[$key] = ($scripts[$key] ?? 0) + $count;
+            }
+        }
+        ksort($scripts);
+        return $scripts;
+    }
+
     public static function requireForChange(array $before, array $after): void
     {
-        if (self::inventory($before) !== self::inventory($after)) {
+        if (self::effectiveInventory($before) !== self::effectiveInventory($after)) {
             self::requirePermission();
         }
     }
