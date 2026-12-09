@@ -132,6 +132,12 @@ jobs:
           ! unzip -Z1 etchwp-mcp.zip | grep -E '\.zip$'
           unzip -p etchwp-mcp.zip etchwp-mcp/etchwp-mcp.php > packaged-plugin.php
           diff packaged-plugin.php ../etchwp-mcp.php
+      - name: Name release ZIP and regenerate checksum
+        run: |
+          cd dist
+          mv etchwp-mcp.zip "etchwp-mcp-${RELEASE_TAG}.zip"
+          sha256sum "etchwp-mcp-${RELEASE_TAG}.zip" > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - name: Publish directly installable release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +147,7 @@ jobs:
               echo "Tag already exists; use the existing tag release workflow." >&2
               exit 1
             fi
-            gh release create "$RELEASE_TAG" dist/etchwp-mcp.zip dist/SHA256SUMS --target "$GITHUB_SHA" --generate-notes
+            gh release create "$RELEASE_TAG" "dist/etchwp-mcp-${RELEASE_TAG}.zip" dist/SHA256SUMS --target "$GITHUB_SHA" --generate-notes
           else
-            gh release create "$RELEASE_TAG" dist/etchwp-mcp.zip dist/SHA256SUMS --verify-tag --generate-notes
+            gh release create "$RELEASE_TAG" "dist/etchwp-mcp-${RELEASE_TAG}.zip" dist/SHA256SUMS --verify-tag --generate-notes
           fi
