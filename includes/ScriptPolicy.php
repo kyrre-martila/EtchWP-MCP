@@ -56,6 +56,16 @@ final class ScriptPolicy
         }
     }
 
+    /** Decode stored source for inspection without changing native content. */
+    public static function source(array $script): ?string
+    {
+        if (!is_string($script['code'] ?? null)) {
+            return null;
+        }
+        $source = base64_decode($script['code'], true);
+        return $source !== false && preg_match('//u', $source) === 1 ? $source : null;
+    }
+
     /** Count script-bearing blocks, including nested native blocks. */
     public static function inventory(array $blocks): array
     {
