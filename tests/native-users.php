@@ -38,6 +38,19 @@ $update = ['action' => 'update', 'id' => $id, 'expected_revision' => $before['re
 $result = $write->execute($update);
 userCheck(!is_wp_error($result) && get_userdata($id)->display_name === 'Updated User' && in_array('editor', get_userdata($id)->roles, true), 'Profile and role update');
 userCheck(is_wp_error($write->execute($update)), 'Stale revision rejected');
+$restore = ['action' => 'restore', 'id' => $id, 'expected_revision' => $result['revision'], 'snapshot_id' => $result['snapshot_id']];
+$restrict = static function ($roles) {
+    unset($roles['editor']);
+    return $roles;
+};
+add_filter('editable_roles', $restrict);
+userCheck(is_wp_error($write->execute($restore)), 'Protected existing role cannot be restored');
+userCheck(is_wp_error($write->execute(['action' => 'update', 'id' => $id, 'expected_revision' => $result['revision'], 'fields' => ['role' => 'subscriber']])), 'Protected existing role cannot be replaced');
+remove_filter('editable_roles', $restrict);
+userCheck(!is_wp_error($write->execute($restore + ['dry_run' => true])) && in_array('editor', get_userdata($id)->roles, true), 'Restore dry run');
+userCheck(!is_wp_error($write->execute($restore)) && get_userdata($id)->roles === ['subscriber'], 'Restore profile and role');
+userCheck(is_wp_error($write->execute($restore)), 'Stale restore rejected');
+
 $before = $read->execute(['id' => $id]);
 $reset = ['action' => 'reset-password', 'id' => $id, 'expected_revision' => $before['revision']];
 userCheck(is_wp_error($write->execute($reset)) && $mailCount === 0, 'Reset requires opt-in');
