@@ -326,6 +326,10 @@ final class LibraryAbilities
                 $editor->apply([['op' => 'replace', 'blocks' => $blocks]]);
             }
             new BlockEditor(serialize_blocks($blocks));
+            ScriptPolicy::requireForChange($before['blocks'] ?? [], $blocks);
+            if (in_array($action, ['duplicate', 'restore'], true) && ScriptPolicy::inventory($blocks)) {
+                ScriptPolicy::requirePermission();
+            }
             if (!current_user_can('unfiltered_html') && wp_kses_post(serialize_blocks($blocks)) !== serialize_blocks($blocks)) {
                 throw new InvalidArgumentException('Native HTML filtering would change this library content; save refused.');
             }
