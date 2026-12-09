@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,11 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 1.2.0 =
+* Add native WordPress user administration: listing, creation, profile updates, role assignment, opt-in welcome and password reset notifications, confirmed deletion with content reassignment, and profile recovery.
+* Respect native user capabilities and editable roles; user mutations are single-site only.
+* Add regression coverage for WordPress 6.9.4 and 7.2.
 
 = 1.1.0 =
 * Inspect, update, clear and restore registered non-REST post and user metadata using native WordPress permissions.
