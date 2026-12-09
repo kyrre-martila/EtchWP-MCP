@@ -87,7 +87,7 @@ final class BlockEditor
             } else {
                 $path = $this->resolve($op['target'] ?? null);
                 $block = $this->at($path);
-                if (in_array($kind, ['move', 'duplicate', 'remove', 'replace-node'], true) && ScriptPolicy::inventory([$block])) {
+                if (in_array($kind, ['move', 'duplicate', 'remove', 'replace-node'], true) && ScriptPolicy::effectiveInventory([$block])) {
                     ScriptPolicy::requirePermission();
                 }
                 if ($kind === 'replace-node') {
