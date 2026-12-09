@@ -1,4 +1,5 @@
 <?php
+
 // phpcs:disable PSR1.Files.SideEffects -- Standalone CLI regression test with isolated WordPress stubs.
 
 declare(strict_types=1);
