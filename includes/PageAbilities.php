@@ -388,7 +388,11 @@ final class PageAbilities
         }
         if ($post && ($action === 'duplicate' || $action === 'restore_revision' || $action === 'restore' || in_array($status, ['publish', 'private', 'future'], true))) {
             try {
-                DynamicPolicy::document(parse_blocks($action === 'restore_revision' ? $revision->post_content : $post->post_content), 'page');
+                $lifecycleBlocks = parse_blocks($action === 'restore_revision' ? $revision->post_content : $post->post_content);
+                if (in_array($action, ['duplicate', 'restore_revision', 'restore'], true) && ScriptPolicy::inventory($lifecycleBlocks)) {
+                    ScriptPolicy::requirePermission();
+                }
+                DynamicPolicy::document($lifecycleBlocks, 'page');
                 $templateSlug = get_post_meta($post->ID, '_wp_page_template', true);
                 if ($templateSlug && $templateSlug !== 'default') {
                     $template = get_block_template(get_stylesheet() . '//' . $templateSlug, 'wp_template');
