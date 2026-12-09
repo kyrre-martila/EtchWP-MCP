@@ -37,8 +37,10 @@ final class ScriptPolicy
             throw new InvalidArgumentException('Native script exceeds the size limit.');
         }
         $code = base64_decode($encoded, true);
-        if ($code === false || base64_encode($code) !== $encoded || strlen($code) > self::MAX_BYTES
-            || preg_match('//u', $code) !== 1 || str_contains($code, "\0")) {
+        if (
+            $code === false || base64_encode($code) !== $encoded || strlen($code) > self::MAX_BYTES
+            || preg_match('//u', $code) !== 1 || str_contains($code, "\0")
+        ) {
             throw new InvalidArgumentException('Native script requires canonical Base64 UTF-8 source.');
         }
     }
