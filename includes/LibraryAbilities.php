@@ -126,7 +126,22 @@ final class LibraryAbilities
                 return ['id' => $post->ID, 'revision' => $revision, 'encoding' => 'base64', 'content' => base64_encode(substr($bytes, ($page - 1) * 32768, 32768)),
                     'has_more' => strlen($bytes) > $page * 32768, 'sha256' => hash('sha256', $bytes), 'snapshots' => $recovery];
             }
-            return ['document' => $data, 'revision' => $revision, 'snapshots' => $recovery];
+            $sources = [];
+            $visit = static function (array $blocks, array $prefix = []) use (&$visit, &$sources): void {
+                foreach ($blocks as $index => $block) {
+                    $path = [...$prefix, $index];
+                    if (is_array($block['attrs']['script'] ?? null)) {
+                        $sources[] = ['path' => $path, 'source' => ScriptPolicy::source($block['attrs']['script'])];
+                    }
+                    $visit($block['innerBlocks'] ?? [], $path);
+                }
+            };
+            $visit($data['blocks']);
+            $result = ['document' => $data, 'revision' => $revision, 'snapshots' => $recovery];
+            if ($sources && strlen(wp_json_encode($result + ['script_sources' => $sources])) <= 131072) {
+                $result['script_sources'] = $sources;
+            }
+            return $result;
         } catch (InvalidArgumentException | \TypeError $error) {
             return new WP_Error('etchwp_mcp_library_read', $error->getMessage());
         }
