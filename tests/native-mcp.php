@@ -61,11 +61,15 @@ foreach ([$bearer => $session, $basic => $basicSession] as $authorization => $ow
     [$status, $discovered] = authenticatedMcp($authorization, 'tools/call', ['name' => 'mcp-adapter-discover-abilities', 'arguments' => (object) []], $ownSession);
     $abilities = array_column($discovered['result']['structuredContent']['abilities'] ?? [], 'name');
     check($status === 200 && in_array('third-party/read', $abilities, true) && in_array('third-party/write', $abilities, true), 'Native discovery automatically includes third-party read and write abilities');
-    foreach (array_merge(\EtchWpMcp\ReadAbilities::names(), ['etchwp-mcp/inspect-page', 'etchwp-mcp/manage-page', 'etchwp-mcp/edit-page', 'etchwp-mcp/inspect-styles', 'etchwp-mcp/manage-styles', 'etchwp-mcp/inspect-library', 'etchwp-mcp/manage-library', 'etchwp-mcp/inspect-dynamic', 'etchwp-mcp/manage-dynamic', 'etchwp-mcp/inspect-acss', 'etchwp-mcp/manage-acss', 'etchwp-mcp/inspect-cms', 'etchwp-mcp/manage-cms', 'etchwp-mcp/inspect-content', 'etchwp-mcp/manage-content', 'etchwp-mcp/inspect-media', 'etchwp-mcp/manage-media', 'etchwp-mcp/inspect-navigation', 'etchwp-mcp/manage-navigation', 'etchwp-mcp/inspect-settings', 'etchwp-mcp/manage-settings', 'etchwp-mcp/inspect-public-fields', 'etchwp-mcp/manage-public-fields']) as $name) {
+    foreach (array_merge(\EtchWpMcp\ReadAbilities::names(), ['etchwp-mcp/inspect-page', 'etchwp-mcp/manage-page', 'etchwp-mcp/edit-page', 'etchwp-mcp/inspect-styles', 'etchwp-mcp/manage-styles', 'etchwp-mcp/inspect-library', 'etchwp-mcp/manage-library', 'etchwp-mcp/inspect-dynamic', 'etchwp-mcp/manage-dynamic', 'etchwp-mcp/inspect-acss', 'etchwp-mcp/manage-acss', 'etchwp-mcp/inspect-cms', 'etchwp-mcp/manage-cms', 'etchwp-mcp/inspect-content', 'etchwp-mcp/manage-content', 'etchwp-mcp/inspect-media', 'etchwp-mcp/manage-media', 'etchwp-mcp/inspect-navigation', 'etchwp-mcp/manage-navigation', 'etchwp-mcp/inspect-settings', 'etchwp-mcp/manage-settings', 'etchwp-mcp/inspect-public-fields', 'etchwp-mcp/manage-public-fields', 'etchwp-mcp/inspect-users', 'etchwp-mcp/manage-users']) as $name) {
         check(in_array($name, $abilities, true), 'Discover Etch ability through native tool: ' . $name);
     }
     $etchAbilities = array_filter($abilities, static fn(string $name): bool => str_starts_with($name, 'etchwp-mcp/'));
-    check(count($etchAbilities) === 26, 'Exactly 26 scoped Etch MCP abilities are exposed');
+    check(count($etchAbilities) === 28, 'Exactly 28 scoped Etch MCP abilities are exposed');
+    foreach (['inspect-users', 'manage-users'] as $userAbility) {
+        [$status, $deniedUser] = executeNative($authorization, $ownSession, 'etchwp-mcp/' . $userAbility);
+        check($status === 200 && deniedResult($deniedUser), 'Author cannot execute user administration through either credential');
+    }
     foreach (['inspect-toolbar', 'manage-toolbar', 'inspect-compression', 'manage-compression', 'get-page-structure', 'list-global-styles', 'inspect-layouts', 'manage-layouts'] as $removed) {
         check(!in_array('etchwp-mcp/' . $removed, $abilities, true), 'Removed ability is not exposed: ' . $removed);
         foreach (['mcp-adapter-get-ability-info', 'mcp-adapter-execute-ability'] as $tool) {

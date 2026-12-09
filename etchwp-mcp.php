@@ -41,6 +41,7 @@ require_once __DIR__ . '/includes/SettingsAbilities.php';
 require_once __DIR__ . '/includes/CoreSettings.php';
 require_once __DIR__ . '/includes/PublicFields.php';
 require_once __DIR__ . '/includes/ContentAbilities.php';
+require_once __DIR__ . '/includes/UserAbilities.php';
 require_once __DIR__ . '/includes/NativeTerms.php';
 require_once __DIR__ . '/includes/MediaPolicy.php';
 require_once __DIR__ . '/includes/MediaAbilities.php';

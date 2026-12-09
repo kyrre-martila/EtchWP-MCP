@@ -91,6 +91,8 @@ docker exec "$wp" php /tmp/acss-validator-contract.php
 
 docker cp tests/native-meta-crud.php "$wp:/tmp/native-meta-crud.php"
 docker exec "$wp" php /tmp/native-meta-crud.php
+docker cp tests/native-users.php "$wp:/tmp/native-users.php"
+docker exec "$wp" php /tmp/native-users.php
 
 # Real TLS in the disposable container; no production HTTP bypass in the plugin.
 docker exec "$wp" openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
