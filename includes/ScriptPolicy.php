@@ -25,6 +25,17 @@ final class ScriptPolicy
         }
     }
 
+    /** Convert readable authoring input to the native storage representation. */
+    public static function normalize(mixed $script): array
+    {
+        self::requirePermission();
+        if (is_array($script) && array_keys($script) === ['source'] && is_string($script['source'])) {
+            $script = ['code' => base64_encode($script['source'])];
+        }
+        self::validate($script);
+        return $script;
+    }
+
     /** Validate the native storage representation without executing it. */
     public static function validate(mixed $script): void
     {
@@ -39,7 +50,7 @@ final class ScriptPolicy
         $code = base64_decode($encoded, true);
         if (
             $code === false || base64_encode($code) !== $encoded || strlen($code) > self::MAX_BYTES
-            || preg_match('//u', $code) !== 1 || str_contains($code, "\0")
+            || preg_match('//u', $code) !== 1 || str_contains($code, "\0") || stripos($code, '</script') !== false
         ) {
             throw new InvalidArgumentException('Native script requires canonical Base64 UTF-8 source.');
         }
