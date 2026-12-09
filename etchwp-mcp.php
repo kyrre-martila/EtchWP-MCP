@@ -50,6 +50,7 @@ require_once __DIR__ . '/includes/NavigationAbilities.php';
 require_once __DIR__ . '/includes/ClassicNavigation.php';
 require_once __DIR__ . '/includes/CoreBlocks.php';
 require_once __DIR__ . '/includes/NativeBlocks.php';
+require_once __DIR__ . '/includes/ScriptPolicy.php';
 require_once __DIR__ . '/includes/BlockEditor.php';
 require_once __DIR__ . '/includes/PageAbilities.php';
 require_once __DIR__ . '/includes/CssValidator.php';
