@@ -55,6 +55,7 @@ final class Plugin
         }
         if (!Dependencies::mcpIssues()) {
             ContentAbilities::register();
+            UserAbilities::register();
             MediaAbilities::register();
             NavigationAbilities::register();
         }
