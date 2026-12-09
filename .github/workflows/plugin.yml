@@ -6,6 +6,12 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Release tag (e.g. v1.1.0); leave empty to test only'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -99,7 +105,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_version != '')
     needs: [test-and-build, plugin-check]
     runs-on: ubuntu-latest
     permissions:
@@ -107,7 +113,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Validate release version
-        run: bin/check-release-version "${GITHUB_REF_NAME}"
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || github.ref_name }}
+        run: |
+          bin/check-release-version "$RELEASE_TAG"
+          test "$(sed -n 's/^Stable tag: //p' readme.txt)" = "${RELEASE_TAG#v}"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v6
         with:
           name: etchwp-mcp
@@ -124,4 +135,13 @@ jobs:
       - name: Publish directly installable release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/etchwp-mcp.zip dist/SHA256SUMS --verify-tag --generate-notes
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null; then
+              echo "Tag already exists; use the existing tag release workflow." >&2
+              exit 1
+            fi
+            gh release create "$RELEASE_TAG" dist/etchwp-mcp.zip dist/SHA256SUMS --target "$GITHUB_SHA" --generate-notes
+          else
+            gh release create "$RELEASE_TAG" dist/etchwp-mcp.zip dist/SHA256SUMS --verify-tag --generate-notes
+          fi
