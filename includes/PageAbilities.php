@@ -257,7 +257,11 @@ final class PageAbilities
             $path = [...$prefix, $i + $start];
             $children = $block['innerBlocks'];
             unset($block['innerBlocks']);
-            $flat[] = ['path' => $path, 'child_count' => count($children), 'block' => $block];
+            $record = ['path' => $path, 'child_count' => count($children), 'block' => $block];
+            if (is_array($block['attrs']['script'] ?? null)) {
+                $record['script_source'] = ScriptPolicy::source($block['attrs']['script']);
+            }
+            $flat[] = $record;
             self::flatten($children, $path, $flat);
         }
     }
