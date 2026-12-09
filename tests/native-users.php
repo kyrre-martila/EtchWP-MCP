@@ -47,3 +47,18 @@ userCheck(is_wp_error($write->execute($delete)), 'Delete requires confirmation')
 $post = wp_insert_post(['post_title' => 'User fixture', 'post_author' => $id, 'post_status' => 'draft']);
 userCheck(!is_wp_error($write->execute($delete + ['confirm_delete' => true])) && !get_userdata($id) && (int) get_post($post)->post_author === 1, 'Delete reassigns content');
 wp_delete_post($post, true);
+
+$invite = ['action' => 'create', 'notify' => true, 'fields' => ['username' => 'native-invite-fixture', 'email' => 'native-invite@example.test']];
+$result = $write->execute($invite);
+userCheck(!is_wp_error($result) && $mailCount === 2, 'Explicit welcome notification');
+$inviteId = $result['id'];
+wp_set_current_user($inviteId);
+userCheck(is_wp_error($read->execute(['search' => 'admin'])), 'Subscriber cannot list users');
+userCheck(is_wp_error($write->execute($create)), 'Subscriber cannot create users');
+wp_set_current_user(1);
+$before = $read->execute(['id' => $inviteId]);
+$delete = ['action' => 'delete', 'id' => $inviteId, 'expected_revision' => $before['revision'], 'confirm_delete' => true, 'reassign' => 1];
+userCheck(!is_wp_error($write->execute($delete)), 'Invitation fixture cleanup');
+$before = $read->execute(['id' => 1]);
+userCheck(is_wp_error($write->execute(['action' => 'update', 'id' => 1, 'expected_revision' => $before['revision'], 'fields' => ['role' => 'subscriber']])), 'Self role change denied');
+userCheck(is_wp_error($write->execute(['action' => 'delete', 'id' => 1, 'expected_revision' => $before['revision'], 'confirm_delete' => true, 'reassign' => $inviteId])), 'Self deletion denied');
