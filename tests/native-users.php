@@ -1,0 +1,49 @@
+<?php
+
+// phpcs:disable PSR1.Files.SideEffects
+
+declare(strict_types=1);
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+require '/var/www/html/wp-load.php';
+wp_set_current_user(1);
+
+function userCheck(bool $ok, string $message): void
+{
+    if (!$ok) {
+        throw new RuntimeException($message);
+    }
+    echo 'PASS native users ' . $message . PHP_EOL;
+}
+
+$mailCount = 0;
+add_filter('pre_wp_mail', static function ($return) use (&$mailCount) {
+    ++$mailCount;
+    return true;
+});
+$read = wp_get_ability('etchwp-mcp/inspect-users');
+$write = wp_get_ability('etchwp-mcp/manage-users');
+$create = ['action' => 'create', 'fields' => ['username' => 'native-user-fixture', 'email' => 'native-user@example.test', 'first_name' => 'Test', 'last_name' => 'User']];
+userCheck(!is_wp_error($write->execute($create + ['dry_run' => true])) && !username_exists('native-user-fixture'), 'Dry run');
+$result = $write->execute($create);
+userCheck(!is_wp_error($result) && $mailCount === 0, 'Silent creation');
+$id = $result['id'];
+userCheck(get_userdata($id)->roles === ['subscriber'], 'Default role');
+userCheck(is_wp_error($write->execute($create)), 'Duplicate rejected');
+$list = $read->execute(['search' => 'native-user-fixture']);
+userCheck(!is_wp_error($list) && $list['total'] === 1, 'Search');
+$before = $read->execute(['id' => $id]);
+userCheck(!is_wp_error($before) && !isset($before['document']['user_pass']), 'Profile excludes password');
+$update = ['action' => 'update', 'id' => $id, 'expected_revision' => $before['revision'], 'fields' => ['display_name' => 'Updated User', 'role' => 'editor']];
+$result = $write->execute($update);
+userCheck(!is_wp_error($result) && get_userdata($id)->display_name === 'Updated User' && in_array('editor', get_userdata($id)->roles, true), 'Profile and role update');
+userCheck(is_wp_error($write->execute($update)), 'Stale revision rejected');
+$before = $read->execute(['id' => $id]);
+$reset = ['action' => 'reset-password', 'id' => $id, 'expected_revision' => $before['revision']];
+userCheck(is_wp_error($write->execute($reset)) && $mailCount === 0, 'Reset requires opt-in');
+userCheck(!is_wp_error($write->execute($reset + ['notify' => true])) && $mailCount === 1, 'Reset notification');
+$delete = ['action' => 'delete', 'id' => $id, 'expected_revision' => $before['revision'], 'reassign' => 1];
+userCheck(is_wp_error($write->execute($delete)), 'Delete requires confirmation');
+$post = wp_insert_post(['post_title' => 'User fixture', 'post_author' => $id, 'post_status' => 'draft']);
+userCheck(!is_wp_error($write->execute($delete + ['confirm_delete' => true])) && !get_userdata($id) && (int) get_post($post)->post_author === 1, 'Delete reassigns content');
+wp_delete_post($post, true);
