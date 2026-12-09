@@ -342,7 +342,7 @@ final class LibraryAbilities
             }
             new BlockEditor(serialize_blocks($blocks));
             ScriptPolicy::requireForChange($before['blocks'] ?? [], $blocks);
-            if (in_array($action, ['duplicate', 'restore'], true) && ScriptPolicy::inventory($blocks)) {
+            if (in_array($action, ['duplicate', 'restore'], true) && ScriptPolicy::effectiveInventory($blocks)) {
                 ScriptPolicy::requirePermission();
             }
             if (!current_user_can('unfiltered_html') && wp_kses_post(serialize_blocks($blocks)) !== serialize_blocks($blocks)) {
@@ -500,7 +500,11 @@ final class LibraryAbilities
             return self::conflict(PageAbilities::fingerprint($page));
         }
         if ($input['action'] === 'assign') {
-            DynamicPolicy::document(parse_blocks($template->post_content), $page->post_type);
+            $templateBlocks = parse_blocks($template->post_content);
+            if (ScriptPolicy::effectiveInventory($templateBlocks)) {
+                ScriptPolicy::requirePermission();
+            }
+            DynamicPolicy::document($templateBlocks, $page->post_type);
         }
         $previous = get_post_meta($page->ID, '_wp_page_template', true);
         $slug = $input['action'] === 'unassign' ? 'default' : $template->post_name;
