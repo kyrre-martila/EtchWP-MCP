@@ -348,6 +348,18 @@ final class BlockEditor
     private function validateResult(array $block, array $attrs): void
     {
         $original = $this->original[$block['_handle']];
+        if ($block['blockName'] === 'etch/svg') {
+            $before = $original;
+            $after = $attrs;
+            unset($before['script'], $after['script']);
+            if ($before !== $after) {
+                throw new InvalidArgumentException('Only native script changes are supported on existing SVG blocks.');
+            }
+            if (array_key_exists('script', $attrs) && ($attrs['script'] !== ($original['script'] ?? null))) {
+                ScriptPolicy::validate($attrs['script']);
+            }
+            return;
+        }
         if (CoreBlocks::supports($block['blockName'])) {
             CoreBlocks::attributes($block['blockName'], $attrs);
             return;
