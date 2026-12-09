@@ -378,7 +378,7 @@ final class ContentAbilities
                 $content = $fields['content'] ?? $before['document']['content']['raw'] ?? '';
                 $contentBlocks = parse_blocks($content);
                 ScriptPolicy::requireForChange(parse_blocks($before['document']['content']['raw'] ?? ''), $contentBlocks);
-                if ($action === 'restore' && ScriptPolicy::inventory($contentBlocks)) {
+                if ($action === 'restore' && ScriptPolicy::effectiveInventory($contentBlocks)) {
                     ScriptPolicy::requirePermission();
                 }
                 DynamicPolicy::document($contentBlocks, $postType);
