@@ -105,3 +105,28 @@ $denied = licensedWrite('styles', [['op' => 'delete', 'id' => 'site-licensed-car
 licensedCheck(is_wp_error($denied), 'Actual native content references prevent style deletion');
 licensedCheck(acssState() === $acssBefore, 'Native style operations preserve Automatic.css settings, inventory and generated files');
 echo "Completed licensed Etch 1.9.2 and Automatic.css 4.0.3 phase; native editor round-trip remains manual\n";
+
+// Verify native script registration and frontend output using the licensed renderer.
+define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
+$scriptSource = 'document.documentElement.dataset.etchMcpScript = "licensed";';
+$scriptNative = ['blockName' => 'etch/element', 'attrs' => ['tag' => 'div', 'attributes' => ['class' => 'licensed-script'], 'script' => ['source' => $scriptSource]], 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []];
+$scriptPage = wp_get_ability('etchwp-mcp/manage-page')->execute(['action' => 'create', 'fields' => ['title' => 'Licensed native script']]);
+licensedCheck(!is_wp_error($scriptPage), 'Native script fixture page created');
+$scriptEdit = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $scriptPage['id'], 'expected_revision' => $scriptPage['revision'], 'operations' => [['op' => 'insert', 'block' => $scriptNative]]]);
+licensedCheck(!is_wp_error($scriptEdit), 'Licensed Etch accepts native script authoring');
+$scriptContent = get_post($scriptPage['id'])->post_content;
+licensedCheck(parse_blocks($scriptContent)[0]['attrs']['script'] === ['code' => base64_encode($scriptSource)], 'Licensed Etch retains native script bytes');
+do_blocks($scriptContent);
+ob_start();
+do_action('wp_head');
+$scriptHead = ob_get_clean();
+licensedCheck(str_contains($scriptHead, $scriptSource), 'Licensed Etch emits native script source in frontend head');
+
+$scriptInspection = wp_get_ability('etchwp-mcp/inspect-page')->execute(['id' => $scriptPage['id']]);
+licensedCheck(!is_wp_error($scriptInspection), 'Native browser fixture can be inspected');
+$scriptPublished = wp_get_ability('etchwp-mcp/manage-page')->execute([
+    'action' => 'publish', 'id' => $scriptPage['id'], 'expected_revision' => $scriptEdit['revision'],
+]);
+licensedCheck(!is_wp_error($scriptPublished), 'Native browser fixture publish request: ' . (is_wp_error($scriptPublished) ? $scriptPublished->get_error_message() : 'accepted'));
+licensedCheck(!is_wp_error($scriptPublished) && get_post_status($scriptPage['id']) === 'publish', 'Native browser fixture published');
+file_put_contents('/tmp/native-script-browser.json', wp_json_encode(['id' => $scriptPage['id']]));

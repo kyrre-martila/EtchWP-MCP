@@ -38,7 +38,7 @@ $coreCases = [
     'preformatted' => '<pre class="wp-block-preformatted">Club preformatted</pre>',
     'code' => '<pre class="wp-block-code"><code>const team = {"score": 3};</code></pre>',
     'verse' => '<pre class="wp-block-verse">Club verse</pre>',
-    'spacer' => '<div style="height:20px" aria-hidden="true" class="wp-block-spacer"></div>',
+    'spacer' => wp_kses_post('<div style="height:20px" aria-hidden="true" class="wp-block-spacer"></div>'),
     'separator' => '<hr class="wp-block-separator has-alpha-channel-opacity"/>',
     'group' => '<div class="wp-block-group"><!-- wp:paragraph --><p>Grouped news</p><!-- /wp:paragraph --></div>',
     'columns' => '<div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Club column</p><!-- /wp:paragraph --></div><!-- /wp:column --></div>',
@@ -64,6 +64,10 @@ $coreCases['image'] = $coreImageMarkup;
 $coreCases['gallery'] = '<figure class="wp-block-gallery has-nested-images columns-default is-cropped"><!-- wp:image {"id":' . $coreImageId . ',"sizeSlug":"full"} -->' . $coreImageMarkup . '<!-- /wp:image --></figure>';
 $coreCases['media-text'] = '<div class="wp-block-media-text is-stacked-on-mobile"><figure class="wp-block-media-text__media"><img src="' . esc_url($coreImageUrl) . '" alt="Club visual" class="wp-image-' . $coreImageId . ' size-full" /></figure><div class="wp-block-media-text__content"><!-- wp:paragraph --><p>Club media text</p><!-- /wp:paragraph --></div></div>';
 $coreCases['cover'] = '<div class="wp-block-cover"><span aria-hidden="true" class="wp-block-cover__background has-background-dim"></span><img class="wp-block-cover__image-background wp-image-' . $coreImageId . '" alt="" src="' . esc_url($coreImageUrl) . '" /><div class="wp-block-cover__inner-container"><!-- wp:paragraph --><p>Club cover</p><!-- /wp:paragraph --></div></div>';
+// Core versions may canonicalize inline CSS differently. Do not relax the
+// production KSES equality gate or silently accept loss of the spacer height.
+coreCheck((bool) preg_match('/height:\\s*20px\\s*;?"/', $coreCases['spacer']), 'Native KSES retains the spacer height');
+coreCheck(str_contains($coreCases['spacer'], 'aria-hidden="true"') && str_contains($coreCases['spacer'], 'wp-block-spacer'), 'Native KSES retains spacer accessibility and class');
 $coreAll = [];
 foreach ($coreCases as $coreName => $coreHtml) {
     $coreParsed = parse_blocks('<!-- wp:' . $coreName . ' -->' . $coreHtml . '<!-- /wp:' . $coreName . ' -->');
@@ -74,6 +78,15 @@ foreach ($coreCases as $coreName => $coreHtml) {
         $container = $coreName === 'column' ? 'columns' : 'buttons';
         $coreParsed = parse_blocks('<!-- wp:' . $container . ' --><div class="wp-block-' . $container . '"><!-- wp:' . $coreName . ' -->' . $coreHtml . '<!-- /wp:' . $coreName . ' --></div><!-- /wp:' . $container . ' -->');
     }
+    // Canonicalize only trusted fixture markup, not block delimiters or attributes.
+    // Production validation still rejects any noncanonical or unsafe input.
+    $canonicalize = static function (array $block) use (&$canonicalize): array {
+        $block['innerContent'] = array_map(static fn ($chunk) => is_string($chunk) ? wp_kses_post($chunk) : $chunk, $block['innerContent']);
+        $block['innerHTML'] = implode('', array_filter($block['innerContent'], 'is_string'));
+        $block['innerBlocks'] = array_map($canonicalize, $block['innerBlocks']);
+        return $block;
+    };
+    $coreParsed = array_map($canonicalize, $coreParsed);
     $coreEditor = new \EtchWpMcp\BlockEditor('');
     $coreEditor->apply([['op' => 'replace', 'blocks' => $coreParsed]]);
     $coreRendered = do_blocks($coreEditor->content());

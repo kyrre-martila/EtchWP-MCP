@@ -50,6 +50,7 @@ final class BlockEditor
         }
         $summary = [];
         foreach ($operations as $op) {
+            $beforeScripts = $this->tree;
             $kind = $op['op'] ?? '';
             $allowed = match ($kind) {
                 'insert' => ['op', 'parent', 'index', 'block', 'as'],
@@ -68,6 +69,7 @@ final class BlockEditor
                 if (!is_array($blocks) || !array_is_list($blocks)) {
                     throw new InvalidArgumentException('replace requires a blocks array.');
                 }
+                $blocks = array_map([self::class, 'normalizeScripts'], $blocks);
                 foreach ($blocks as $block) {
                     self::validateNew($block);
                 }
@@ -76,6 +78,7 @@ final class BlockEditor
                 $this->identify($this->tree, 0, $count);
             } elseif ($kind === 'insert') {
                 $block = $op['block'] ?? [];
+                $block = self::normalizeScripts($block);
                 self::validateNew($block);
                 $blocks = [$block];
                 $count = 0;
@@ -84,8 +87,12 @@ final class BlockEditor
             } else {
                 $path = $this->resolve($op['target'] ?? null);
                 $block = $this->at($path);
+                if (in_array($kind, ['move', 'duplicate', 'remove', 'replace-node'], true) && ScriptPolicy::effectiveInventory([$block])) {
+                    ScriptPolicy::requirePermission();
+                }
                 if ($kind === 'replace-node') {
                     $replacement = $op['block'] ?? [];
+                    $replacement = self::normalizeScripts($replacement);
                     self::validateNew($replacement);
                     $replacementList = [$replacement];
                     $count = 0;
@@ -101,7 +108,7 @@ final class BlockEditor
                     unset($node);
                 } elseif ($kind === 'update') {
                     $patch = $op['patch'] ?? null;
-                    if (!is_array($patch) || array_diff(array_keys($patch), ['content', 'tag', 'attributes', 'styles', 'ref', 'name', 'target', 'loopId', 'loopParams', 'itemId', 'indexId', 'condition', 'conditionString'])) {
+                    if (!is_array($patch) || array_diff(array_keys($patch), ['content', 'tag', 'attributes', 'styles', 'ref', 'name', 'target', 'loopId', 'loopParams', 'itemId', 'indexId', 'condition', 'conditionString', 'script'])) {
                         throw new InvalidArgumentException('patch supports content, tag, attributes and styles.');
                     }
                     $attrs = $block['attrs'];
@@ -120,7 +127,12 @@ final class BlockEditor
                                 }
                             }
                         } else {
-                            $attrs[$key] = $value;
+                            if ($key === 'script' && $value === null) {
+                                ScriptPolicy::requirePermission();
+                                unset($attrs[$key]);
+                            } else {
+                                $attrs[$key] = $key === 'script' ? ScriptPolicy::normalize($value) : $value;
+                            }
                         }
                     }
                     $this->validateResult($block, $attrs);
@@ -151,6 +163,7 @@ final class BlockEditor
             if (array_diff_key($this->hierarchyViolations(), $this->existingViolations)) {
                 throw new InvalidArgumentException('The operation creates an invalid HTML hierarchy or nested interactive content.');
             }
+            ScriptPolicy::requireForChange($beforeScripts, $this->tree);
             $summary[] = ['op' => $kind];
             $content = $this->content();
             if (strlen($content) > self::MAX_BYTES) {
@@ -284,6 +297,15 @@ final class BlockEditor
         }
     }
 
+    private static function normalizeScripts(array $block): array
+    {
+        if (array_key_exists('script', $block['attrs'] ?? [])) {
+            $block['attrs']['script'] = ScriptPolicy::normalize($block['attrs']['script']);
+        }
+        $block['innerBlocks'] = array_map([self::class, 'normalizeScripts'], $block['innerBlocks'] ?? []);
+        return $block;
+    }
+
     private static function validateNew(array $block, int $depth = 0): void
     {
         if ($depth > 32 || array_diff(array_keys($block), ['blockName', 'attrs', 'innerBlocks', 'innerHTML', 'innerContent'])) {
@@ -326,6 +348,18 @@ final class BlockEditor
     private function validateResult(array $block, array $attrs): void
     {
         $original = $this->original[$block['_handle']];
+        if ($block['blockName'] === 'etch/svg') {
+            $before = $original;
+            $after = $attrs;
+            unset($before['script'], $after['script']);
+            if ($before !== $after) {
+                throw new InvalidArgumentException('Only native script changes are supported on existing SVG blocks.');
+            }
+            if (array_key_exists('script', $attrs) && ($attrs['script'] !== ($original['script'] ?? null))) {
+                ScriptPolicy::validate($attrs['script']);
+            }
+            return;
+        }
         if (CoreBlocks::supports($block['blockName'])) {
             CoreBlocks::attributes($block['blockName'], $attrs);
             return;
@@ -558,12 +592,15 @@ final class BlockEditor
             return;
         }
         $keys = match ($name) {
-            'etch/element', 'etch/dynamic-element' => ['tag', 'attributes', 'styles'],
+            'etch/element', 'etch/dynamic-element' => ['tag', 'attributes', 'styles', 'script'],
             'etch/text' => ['content'],
             default => throw new InvalidArgumentException('Authoring supports etch/element and etch/text; other blocks are preserved.'),
         };
         if (array_diff(array_keys($attrs), $keys)) {
             throw new InvalidArgumentException('Unsupported authored block attribute.');
+        }
+        if (array_key_exists('script', $attrs)) {
+            ScriptPolicy::validate($attrs['script']);
         }
         if ($name === 'etch/text') {
             if (!$patch || array_key_exists('content', $attrs)) {

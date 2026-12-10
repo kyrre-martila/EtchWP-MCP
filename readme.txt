@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,13 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 1.3.0 =
+* Add opt-in native Etch JavaScript authoring and inspection with canonical Base64 storage and bounded source validation.
+* Require explicit site opt-in and native unfiltered_html permission for executable content changes and protected lifecycle operations.
+* Protect page revision recovery, component and template reuse, CMS publication and snapshot recovery.
+* Add licensed Etch frontend execution and negative-control Chromium tests.
+* Normalize trusted core presentation test fixtures using installed WordPress KSES without relaxing production validation.
 
 = 1.2.0 =
 * Add native WordPress user administration: listing, creation, profile updates, role assignment, opt-in welcome and password reset notifications, confirmed deletion with content reassignment, and profile recovery.

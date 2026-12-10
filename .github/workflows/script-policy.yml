@@ -1,0 +1,17 @@
+name: Native script policy
+on:
+  pull_request:
+  push:
+    branches: [main, feature/native-etch-javascript]
+permissions:
+  contents: read
+jobs:
+  script-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+      - run: php tests/script-policy.php
+      - run: php tests/script-policy-disabled.php

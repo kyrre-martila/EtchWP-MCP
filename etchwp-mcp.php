@@ -3,7 +3,7 @@
 /**
  * Plugin Name: Etch WP MCP
  * Description: OAuth for native WordPress MCP with Etch-specific abilities.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 6.9
  * Requires PHP: 8.1
  * Requires Plugins: mcp-adapter
@@ -50,6 +50,7 @@ require_once __DIR__ . '/includes/NavigationAbilities.php';
 require_once __DIR__ . '/includes/ClassicNavigation.php';
 require_once __DIR__ . '/includes/CoreBlocks.php';
 require_once __DIR__ . '/includes/NativeBlocks.php';
+require_once __DIR__ . '/includes/ScriptPolicy.php';
 require_once __DIR__ . '/includes/BlockEditor.php';
 require_once __DIR__ . '/includes/PageAbilities.php';
 require_once __DIR__ . '/includes/CssValidator.php';

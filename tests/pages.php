@@ -219,3 +219,45 @@ $replace = goodPage('edit-page', ['id' => $copy['id'], 'expected_revision' => pa
 pageCheck($replace['changed'] && parse_blocks(get_post($copy['id'])->post_content)[0]['attrs']['tag'] === 'main', 'Explicit complete native page replacement works');
 require __DIR__ . "/page-review.php";
 echo "Completed native page fixture tests\n";
+
+// Exercise native script persistence through the actual page abilities.
+$scriptPage = goodPage('manage-page', ['action' => 'create', 'fields' => ['title' => 'Native script fixture']]);
+$scriptId = $scriptPage['id'];
+$scriptBlock = nativeElement('div');
+$scriptSource = 'console.log("native-script-fixture");';
+$scriptBlock['attrs']['script'] = ['source' => $scriptSource];
+$scriptOps = [['op' => 'insert', 'block' => $scriptBlock]];
+$denied = callPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => $scriptOps]);
+pageCheck(is_wp_error($denied), 'Native script authoring is denied without site opt-in');
+define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
+goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => $scriptOps]);
+$storedScript = parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'];
+pageCheck($storedScript === ['code' => base64_encode($scriptSource)], 'Readable script persists in native Etch format');
+$scriptRead = goodPage('inspect-page', ['id' => $scriptId]);
+pageCheck($scriptRead['items'][0]['script_source'] === $scriptSource, 'Inspection exposes readable native script');
+goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => [
+    ['op' => 'update', 'target' => [0], 'patch' => ['attributes' => ['class' => 'script-fixture']]],
+]]);
+pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Ordinary editing preserves native script bytes');
+goodPage('manage-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'action' => 'publish']);
+pageCheck(get_post_status($scriptId) === 'publish', 'Authorized native script page can be published');
+
+$scriptRevision = _wp_put_post_revision(get_post($scriptId));
+pageCheck(is_int($scriptRevision) && $scriptRevision > 0, 'Native script revision fixture created');
+$scriptCopy = goodPage('manage-page', ['action' => 'duplicate', 'id' => $scriptId, 'expected_revision' => pageHash($scriptId)]);
+pageCheck(parse_blocks(get_post($scriptCopy['id'])->post_content)[0]['attrs']['script'] === $storedScript, 'Authorized duplication preserves native script');
+goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => [
+    ['op' => 'update', 'target' => [0], 'patch' => ['script' => null]],
+]]);
+pageCheck(!isset(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script']), 'Authorized removal clears native script');
+// A restricted editor can edit this page but must not restore executable content.
+wp_set_current_user($editorId);
+pageCheck(current_user_can('edit_post', $scriptId) && !current_user_can('unfiltered_html'), 'Restricted recovery fixture has page access without script permission');
+$beforeDeniedRecovery = get_post($scriptId)->post_content;
+$beforeDeniedHash = pageHash($scriptId);
+$deniedRecovery = callPage('manage-page', ['action' => 'restore_revision', 'id' => $scriptId, 'expected_revision' => $beforeDeniedHash, 'revision_id' => $scriptRevision]);
+pageCheck(is_wp_error($deniedRecovery) && str_contains($deniedRecovery->get_error_message(), 'unfiltered_html'), 'Restricted editor cannot restore native script through a revision');
+pageCheck(get_post($scriptId)->post_content === $beforeDeniedRecovery && pageHash($scriptId) === $beforeDeniedHash, 'Denied script recovery leaves page content and revision unchanged');
+wp_set_current_user(1);
+goodPage('manage-page', ['action' => 'restore_revision', 'id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'revision_id' => $scriptRevision]);
+pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Revision recovery restores exact native script bytes');

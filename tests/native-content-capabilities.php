@@ -34,6 +34,32 @@ $before = $read->execute(['post_type' => 'club_cap_record', 'id' => $id]);
 $result = $write->execute(['post_type' => 'club_cap_record', 'id' => $id, 'action' => 'values', 'expected_revision' => $before['revision'], 'values' => ['anything' => 'value']]);
 contentCapabilityCheck(is_wp_error($result), 'Optional Etch field writes retain their separate native permission boundary');
 contentCapabilityCheck(is_wp_error($read->execute(['post_type' => 'post'])), 'Custom content capability cannot inspect unrelated core posts');
+// Exercise lifecycle checks with a native script seeded by a trusted administrator.
+define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
+wp_set_current_user(1);
+$scriptBlock = ['blockName' => 'etch/element', 'attrs' => ['tag' => 'div', 'attributes' => ['class' => 'script-fixture'], 'script' => ['code' => base64_encode('console.log("cms-fixture");')]], 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []];
+$scriptContent = serialize_blocks([$scriptBlock]);
+wp_update_post(wp_slash(['ID' => $id, 'post_content' => $scriptContent]));
+wp_set_current_user($userId);
+contentCapabilityCheck(current_user_can('edit_post', $id) && current_user_can('publish_club_cap_records') && !current_user_can('unfiltered_html'), 'Restricted CMS fixture has edit and publish permissions without script permission');
+$before = $read->execute(['post_type' => 'club_cap_record', 'id' => $id]);
+contentCapabilityCheck(!is_wp_error($before), 'Restricted CMS script fixture is readable');
+foreach (['publish', 'private', 'future'] as $status) {
+    $fields = ['status' => $status];
+    if ($status === 'future') {
+        $fields['date'] = gmdate('Y-m-d\\TH:i:s', time() + 86400);
+    }
+    $result = $write->execute(['post_type' => 'club_cap_record', 'id' => $id, 'action' => 'update', 'expected_revision' => $before['revision'], 'fields' => $fields]);
+    contentCapabilityCheck(is_wp_error($result) && str_contains($result->get_error_message(), 'unfiltered_html'), 'Restricted CMS script publication denied: ' . $status);
+    contentCapabilityCheck(get_post_status($id) === 'draft' && get_post($id)->post_content === $scriptContent, 'Denied CMS publication leaves content and status unchanged');
+}
+$updated = $write->execute(['post_type' => 'club_cap_record', 'id' => $id, 'action' => 'update', 'expected_revision' => $before['revision'], 'fields' => ['title' => 'Snapshot fixture']]);
+contentCapabilityCheck(!is_wp_error($updated) && !empty($updated['snapshot_id']), 'Ordinary CMS metadata update retains script and creates recovery snapshot');
+foreach (['restore', 'update'] as $action) {
+    $result = $write->execute(['post_type' => 'club_cap_record', 'id' => $id, 'action' => $action, 'expected_revision' => $updated['revision'], 'snapshot_id' => $updated['snapshot_id']]);
+    contentCapabilityCheck(is_wp_error($result) && str_contains($result->get_error_message(), 'unfiltered_html'), 'Restricted CMS script snapshot denied through ' . $action);
+    contentCapabilityCheck(get_post($id)->post_title === 'Snapshot fixture' && get_post($id)->post_content === $scriptContent && get_post_status($id) === 'draft', 'Denied CMS snapshot leaves record unchanged');
+}
 $user->remove_cap('edit_club_cap_records');
 wp_set_current_user(0);
 wp_set_current_user($userId);

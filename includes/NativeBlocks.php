@@ -6,7 +6,7 @@ namespace EtchWpMcp;
 
 use InvalidArgumentException;
 
-/** Additional verified native blocks; never accepts scripts or arbitrary raw HTML. */
+/** Additional verified native blocks with opt-in scripts and bounded HTML. */
 final class NativeBlocks
 {
     public static function special(string $name): bool
@@ -16,6 +16,10 @@ final class NativeBlocks
 
     public static function attributes(string $name, array $attrs): void
     {
+        if (array_key_exists('script', $attrs) && in_array($name, ['etch/component', 'etch/loop', 'etch/condition', 'etch/dynamic-image'], true)) {
+            ScriptPolicy::validate($attrs['script']);
+            unset($attrs['script']);
+        }
         if ($name === 'core/block') {
             $ref = $attrs['ref'] ?? null;
             $post = is_int($ref) ? get_post($ref) : null;
