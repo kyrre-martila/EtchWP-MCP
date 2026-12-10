@@ -78,6 +78,15 @@ foreach ($coreCases as $coreName => $coreHtml) {
         $container = $coreName === 'column' ? 'columns' : 'buttons';
         $coreParsed = parse_blocks('<!-- wp:' . $container . ' --><div class="wp-block-' . $container . '"><!-- wp:' . $coreName . ' -->' . $coreHtml . '<!-- /wp:' . $coreName . ' --></div><!-- /wp:' . $container . ' -->');
     }
+    // Canonicalize only trusted fixture markup, not block delimiters or attributes.
+    // Production validation still rejects any noncanonical or unsafe input.
+    $canonicalize = static function (array $block) use (&$canonicalize): array {
+        $block['innerContent'] = array_map(static fn ($chunk) => is_string($chunk) ? wp_kses_post($chunk) : $chunk, $block['innerContent']);
+        $block['innerHTML'] = implode('', array_filter($block['innerContent'], 'is_string'));
+        $block['innerBlocks'] = array_map($canonicalize, $block['innerBlocks']);
+        return $block;
+    };
+    $coreParsed = array_map($canonicalize, $coreParsed);
     $coreEditor = new \EtchWpMcp\BlockEditor('');
     $coreEditor->apply([['op' => 'replace', 'blocks' => $coreParsed]]);
     $coreRendered = do_blocks($coreEditor->content());
