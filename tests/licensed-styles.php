@@ -125,7 +125,8 @@ licensedCheck(str_contains($scriptHead, $scriptSource), 'Licensed Etch emits nat
 $scriptInspection = wp_get_ability('etchwp-mcp/inspect-page')->execute(['id' => $scriptPage['id']]);
 licensedCheck(!is_wp_error($scriptInspection), 'Native browser fixture can be inspected');
 $scriptPublished = wp_get_ability('etchwp-mcp/manage-page')->execute([
-    'action' => 'publish', 'id' => $scriptPage['id'], 'expected_revision' => $scriptInspection['revision'],
+    'action' => 'publish', 'id' => $scriptPage['id'], 'expected_revision' => $scriptEdit['revision'],
 ]);
+licensedCheck(!is_wp_error($scriptPublished), 'Native browser fixture publish request: ' . (is_wp_error($scriptPublished) ? $scriptPublished->get_error_message() : 'accepted'));
 licensedCheck(!is_wp_error($scriptPublished) && get_post_status($scriptPage['id']) === 'publish', 'Native browser fixture published');
 file_put_contents('/tmp/native-script-browser.json', wp_json_encode(['id' => $scriptPage['id']]));
