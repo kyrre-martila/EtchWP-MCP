@@ -78,6 +78,7 @@ jobs:
         with:
           name: ${{ needs.test-and-build.outputs.package }}
           path: dist
+          skip-decompress: true
       - uses: actions/download-artifact@v8
         with:
           name: SHA256SUMS
@@ -142,6 +143,7 @@ jobs:
         with:
           name: ${{ needs.test-and-build.outputs.package }}
           path: dist
+          skip-decompress: true
       - uses: actions/download-artifact@v8
         with:
           name: SHA256SUMS
