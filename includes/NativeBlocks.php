@@ -50,7 +50,7 @@ final class NativeBlocks
         }
         if ($name === 'etch/raw-html') {
             $html = $attrs['content'] ?? '';
-            if (array_diff(array_keys($attrs), ['content', 'unsafe']) || ($attrs['unsafe'] ?? '') !== '' || !is_string($html) || strlen($html) > 65536 || str_contains($html, '<!--') || wp_kses_post($html) !== $html || preg_match('/\[[a-zA-Z_][^]]*\]/', $html)) {
+            if (array_diff(array_keys($attrs), ['content', 'unsafe']) || ($attrs['unsafe'] ?? '') !== '' || !is_string($html) || strlen($html) > 65536 || str_contains($html, '<!--') || (current_user_can('unfiltered_html') ? wp_kses($html, array_merge(wp_kses_allowed_html('post'), ['iframe' => ['src' => true, 'title' => true, 'width' => true, 'height' => true, 'loading' => true, 'allowfullscreen' => true, 'referrerpolicy' => true, 'class' => true, 'style' => true]]), ['https']) !== $html && wp_kses_post($html) !== $html : wp_kses_post($html) !== $html) || preg_match('/\[[a-zA-Z_][^]]*\]/', $html)) {
                 throw new InvalidArgumentException('Raw HTML requires bounded safe HTML without unsafe flags, shortcodes or embedded blocks.');
             }
             return;

@@ -171,7 +171,7 @@ http/https/mailto/tel or relative URLs. Existing style references can be assigne
 with `styles:["an-id-from-inspect-styles"]`; definitions are not modified.
 
 Allowed new tags: div, section, main, article, aside, header, footer, nav, p, span,
-h1–h6, a, button, img, ul, ol, li, figure, figcaption, strong, em, br, hr.
+h1–h6, a, button, img, iframe, ul, ol, li, figure, figcaption, strong, em, br, hr.
 Allowed HTML attribute keys: class, id, title, role, href, target, rel, src, alt,
 width, height, loading, type, aria-* and data-* (bounded strings).
 New text accepts WordPress-safe rich HTML and ordinary square brackets such as
@@ -1015,3 +1015,7 @@ Use inspect-content with mode native-meta, post_type and id for registered post 
 Use inspect-users with search/page or id. The individual document includes a revision. Use manage-users action create with fields username, email, optional first_name, last_name, display_name, role (default subscriber) and password (prefer automatic generation). notify defaults to false; true requests a native welcome email. Update accepts profile fields and role, with id and expected_revision. reset-password requires id, expected_revision and notify:true. delete requires id, expected_revision, confirm_delete:true and reassign (another existing user ID). Deletion is permanent; third-party relationships may require manual cleanup. All mutations support dry_run and native permissions. User mutations are single-site only; no multisite network administration. Passwords are never returned; avoid supplying secrets in chat. Email changes can trigger native WordPress security notifications independently of notify. Registered user metadata remains available through inspect-content/manage-content mode user-meta.
 
 User profile recovery: manage-users action restore requires id, expected_revision and snapshot_id from a previous update. Existing and destination roles must be editable under current WordPress permissions. Role replacement is limited to accounts with exactly one existing role; recovery cannot reconstruct multiple or empty role sets. Recovery does not undo notifications or permanent deletion.
+
+### Iframes
+
+Native iframe elements require WordPress unfiltered_html and an absolute HTTPS src. Raw HTML supports KSES-safe iframe markup for users with unfiltered_html; scripts, event handlers and unsafe flags remain rejected.
