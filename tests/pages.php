@@ -250,5 +250,14 @@ goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scrip
     ['op' => 'update', 'target' => [0], 'patch' => ['script' => null]],
 ]]);
 pageCheck(!isset(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script']), 'Authorized removal clears native script');
+// A restricted editor can edit this page but must not restore executable content.
+wp_set_current_user($editorId);
+pageCheck(current_user_can('edit_post', $scriptId) && !current_user_can('unfiltered_html'), 'Restricted recovery fixture has page access without script permission');
+$beforeDeniedRecovery = get_post($scriptId)->post_content;
+$beforeDeniedHash = pageHash($scriptId);
+$deniedRecovery = callPage('manage-page', ['action' => 'restore_revision', 'id' => $scriptId, 'expected_revision' => $beforeDeniedHash, 'revision_id' => $scriptRevision]);
+pageCheck(is_wp_error($deniedRecovery) && str_contains($deniedRecovery->get_error_message(), 'unfiltered_html'), 'Restricted editor cannot restore native script through a revision');
+pageCheck(get_post($scriptId)->post_content === $beforeDeniedRecovery && pageHash($scriptId) === $beforeDeniedHash, 'Denied script recovery leaves page content and revision unchanged');
+wp_set_current_user(1);
 goodPage('manage-page', ['action' => 'restore_revision', 'id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'revision_id' => $scriptRevision]);
 pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Revision recovery restores exact native script bytes');
