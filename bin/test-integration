@@ -138,6 +138,8 @@ if [[ -n "${ETCH_LICENSED_DIR:-}" && -n "${ACSS_LICENSED_DIR:-}" ]]; then
     docker cp tests/licensed-styles.php "$wp:/tmp/licensed-styles.php"
     docker exec "$wp" php /tmp/licensed-setup.php
     docker exec "$wp" php /tmp/licensed-styles.php
+    docker cp "$wp:/tmp/native-script-browser.json" "$test_root/native-script-browser.json"
+    node tests/native-script-browser.cjs "$test_root/native-script-browser.json" "https://localhost:$browser_port"
     docker cp tests/licensed-mcp-http.php "$wp:/tmp/licensed-mcp-http.php"
     docker exec "$wp" php /tmp/licensed-mcp-http.php
     docker cp tests/library.php "$wp:/tmp/library.php"
