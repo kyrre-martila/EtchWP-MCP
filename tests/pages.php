@@ -227,9 +227,6 @@ $scriptBlock = nativeElement('div');
 $scriptSource = 'console.log("native-script-fixture");';
 $scriptBlock['attrs']['script'] = ['source' => $scriptSource];
 $scriptOps = [['op' => 'insert', 'block' => $scriptBlock]];
-$denied = callPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => $scriptOps]);
-pageCheck(is_wp_error($denied), 'Native script authoring is denied without site opt-in');
-define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
 goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => $scriptOps]);
 $storedScript = parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'];
 pageCheck($storedScript === ['code' => base64_encode($scriptSource)], 'Readable script persists in native Etch format');
@@ -261,3 +258,12 @@ pageCheck(get_post($scriptId)->post_content === $beforeDeniedRecovery && pageHas
 wp_set_current_user(1);
 goodPage('manage-page', ['action' => 'restore_revision', 'id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'revision_id' => $scriptRevision]);
 pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Revision recovery restores exact native script bytes');
+
+// Native iframe and raw HTML embed authoring.
+$iframe = nativeElement('iframe', [], ['src' => 'https://example.org/embed', 'title' => 'Statistics', 'width' => '100%', 'height' => '650']);
+$embedPage = goodPage('manage-page', ['action' => 'create', 'fields' => ['title' => 'Iframe fixture']]);
+$embedId = $embedPage['id'];
+goodPage('edit-page', ['id' => $embedId, 'expected_revision' => pageHash($embedId), 'operations' => [['op' => 'insert', 'block' => $iframe]]]);
+pageCheck(parse_blocks(get_post($embedId)->post_content)[0]['attrs']['tag'] === 'iframe', 'Native iframe persists');
+$iframe['attrs']['attributes']['src'] = 'javascript:alert(1)';
+pageCheck(is_wp_error(callPage('edit-page', ['id' => $embedId, 'expected_revision' => pageHash($embedId), 'operations' => [['op' => 'insert', 'block' => $iframe]]])), 'Unsafe iframe URL rejected');

@@ -111,13 +111,13 @@ Administrators can manage registered OAuth clients under **Tools → MCP OAuth c
 
 ### Optional native JavaScript
 
-Native Etch JavaScript authoring is disabled by default. To enable it, explicitly add the following to your site's `wp-config.php` before WordPress loads:
+Native Etch JavaScript authoring is available by default to authorized users. No configuration is required. Site owners may explicitly disable authoring in `wp-config.php`:
 
 ```php
-define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
+define('ETCHWP_MCP_ALLOW_SCRIPTS', false);
 ```
 
-The authenticated user must also have WordPress's `unfiltered_html` capability and the normal permissions for the requested operation. OAuth does not grant these capabilities.
+The authenticated user must have WordPress's `unfiltered_html` capability and the normal permissions for the requested operation. OAuth does not grant these capabilities.
 
 Native scripts execute in visitors' browsers with the site's origin privileges. They are not sandboxed or automatically audited. Review every script before publishing; use a staging site and trusted administrators only. Disabling authoring does not remove or stop scripts already saved in Etch. Existing scripts must be reviewed and removed separately if necessary.
 

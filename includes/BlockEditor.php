@@ -397,7 +397,7 @@ final class BlockEditor
         if (($attrs['tag'] ?? 'div') !== ($original['tag'] ?? 'div')) {
             foreach ($html as $key => $value) {
                 $newTag = $attrs['tag'] ?? 'div';
-                if (($key === 'src' && $newTag === 'img') || ($key === 'href' && $newTag === 'a')) {
+                if (($key === 'src' && in_array($newTag, ['img', 'iframe'], true)) || ($key === 'href' && $newTag === 'a')) {
                     self::validateAttributes([$key => $value], $newTag);
                 }
             }
@@ -609,8 +609,11 @@ final class BlockEditor
             return;
         }
         $tag = array_key_exists('tag', $attrs) ? $attrs['tag'] : 'div';
-        if (!is_string($tag) || !in_array($tag, ['div', 'section', 'main', 'article', 'aside', 'header', 'footer', 'nav', 'p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'img', 'ul', 'ol', 'li', 'figure', 'figcaption', 'strong', 'em', 'br', 'hr'], true)) {
+        if (!is_string($tag) || !in_array($tag, ['div', 'section', 'main', 'article', 'aside', 'header', 'footer', 'nav', 'p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'img', 'iframe', 'ul', 'ol', 'li', 'figure', 'figcaption', 'strong', 'em', 'br', 'hr'], true)) {
             throw new InvalidArgumentException('Unsupported HTML tag.');
+        }
+        if ($tag === 'iframe' && !current_user_can('unfiltered_html')) {
+            throw new InvalidArgumentException('Iframe authoring requires unfiltered_html.');
         }
         if (array_key_exists('attributes', $attrs)) {
             self::validateAttributes($attrs['attributes'], $tag, $patch);
@@ -641,7 +644,13 @@ final class BlockEditor
         if (!is_array($attributes) || count($attributes) > 100) {
             throw new InvalidArgumentException('attributes must be an object with at most 100 entries.');
         }
+        if ($tag === 'iframe' && !current_user_can('unfiltered_html')) {
+            throw new InvalidArgumentException('Iframe authoring requires unfiltered_html.');
+        }
         foreach ($attributes as $key => $value) {
+            if ($tag === 'iframe' && $key === 'src' && (!is_string($value) || !str_starts_with($value, 'https://') || !wp_parse_url($value, PHP_URL_HOST))) {
+                throw new InvalidArgumentException('Iframe sources require an absolute HTTPS URL.');
+            }
             if (is_string($key) && is_string($value) && str_contains($value, '{') && DynamicPolicy::attribute($key, $value)) {
                 continue;
             }
@@ -649,7 +658,7 @@ final class BlockEditor
                 continue;
             }
             if (
-                !is_string($key) || !preg_match('/\A(?:class|id|title|role|href|target|rel|src|alt|width|height|loading|type|aria-[a-z-]+|data-[a-z-]+)\z/', $key) ||
+                !is_string($key) || !preg_match('/\A(?:class|id|title|role|href|target|rel|src|alt|width|height|loading|type|allowfullscreen|referrerpolicy|aria-[a-z-]+|data-[a-z-]+)\z/', $key) ||
                 !is_string($value) || strlen($value) > 8192 || preg_match('/[{}\[\]<>"\x00-\x1f\x7f]/', $value)
             ) {
                 throw new InvalidArgumentException('Unsupported HTML attribute, value or dynamic expression.');

@@ -8,7 +8,6 @@ require_once __DIR__ . '/../includes/ScriptPolicy.php';
 
 use EtchWpMcp\ScriptPolicy;
 
-define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
 $canScript = true;
 function current_user_can(string $capability): bool
 {

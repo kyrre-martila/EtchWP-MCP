@@ -35,7 +35,6 @@ $result = $write->execute(['post_type' => 'club_cap_record', 'id' => $id, 'actio
 contentCapabilityCheck(is_wp_error($result), 'Optional Etch field writes retain their separate native permission boundary');
 contentCapabilityCheck(is_wp_error($read->execute(['post_type' => 'post'])), 'Custom content capability cannot inspect unrelated core posts');
 // Exercise lifecycle checks with a native script seeded by a trusted administrator.
-define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
 wp_set_current_user(1);
 $scriptBlock = ['blockName' => 'etch/element', 'attrs' => ['tag' => 'div', 'attributes' => ['class' => 'script-fixture'], 'script' => ['code' => base64_encode('console.log("cms-fixture");')]], 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []];
 $scriptContent = serialize_blocks([$scriptBlock]);
