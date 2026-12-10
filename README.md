@@ -109,6 +109,20 @@ OAuth connections can be revoked under **Users → Profile → MCP OAuth connect
 
 Administrators can manage registered OAuth clients under **Tools → MCP OAuth clients**.
 
+### Optional native JavaScript
+
+Native Etch JavaScript authoring is disabled by default. To enable it, explicitly add the following to your site's `wp-config.php` before WordPress loads:
+
+```php
+define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
+```
+
+The authenticated user must also have WordPress's `unfiltered_html` capability and the normal permissions for the requested operation. OAuth does not grant these capabilities.
+
+Native scripts execute in visitors' browsers with the site's origin privileges. They are not sandboxed or automatically audited. Review every script before publishing; use a staging site and trusted administrators only. Disabling authoring does not remove or stop scripts already saved in Etch. Existing scripts must be reviewed and removed separately if necessary.
+
+See the authoring guide for input format and lifecycle restrictions.
+
 ## Compatibility and limitations
 
 Etch WP MCP is an independent integration built around the native APIs of WordPress, Etch and Automatic.css.
