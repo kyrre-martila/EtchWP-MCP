@@ -241,3 +241,14 @@ goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scrip
 pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Ordinary editing preserves native script bytes');
 goodPage('manage-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'action' => 'publish']);
 pageCheck(get_post_status($scriptId) === 'publish', 'Authorized native script page can be published');
+
+$scriptRevision = _wp_put_post_revision(get_post($scriptId));
+pageCheck(is_int($scriptRevision) && $scriptRevision > 0, 'Native script revision fixture created');
+$scriptCopy = goodPage('manage-page', ['action' => 'duplicate', 'id' => $scriptId, 'expected_revision' => pageHash($scriptId)]);
+pageCheck(parse_blocks(get_post($scriptCopy['id'])->post_content)[0]['attrs']['script'] === $storedScript, 'Authorized duplication preserves native script');
+goodPage('edit-page', ['id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'operations' => [
+    ['op' => 'update', 'target' => [0], 'patch' => ['script' => null]],
+]]);
+pageCheck(!isset(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script']), 'Authorized removal clears native script');
+goodPage('manage-page', ['action' => 'restore_revision', 'id' => $scriptId, 'expected_revision' => pageHash($scriptId), 'revision_id' => $scriptRevision]);
+pageCheck(parse_blocks(get_post($scriptId)->post_content)[0]['attrs']['script'] === $storedScript, 'Revision recovery restores exact native script bytes');
