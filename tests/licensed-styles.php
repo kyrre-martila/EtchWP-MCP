@@ -107,7 +107,6 @@ licensedCheck(acssState() === $acssBefore, 'Native style operations preserve Aut
 echo "Completed licensed Etch 1.9.2 and Automatic.css 4.0.3 phase; native editor round-trip remains manual\n";
 
 // Verify native script registration and frontend output using the licensed renderer.
-define('ETCHWP_MCP_ALLOW_SCRIPTS', true);
 $scriptSource = 'document.documentElement.dataset.etchMcpScript = "licensed";';
 $scriptNative = ['blockName' => 'etch/element', 'attrs' => ['tag' => 'div', 'attributes' => ['class' => 'licensed-script'], 'script' => ['source' => $scriptSource]], 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []];
 $scriptPage = wp_get_ability('etchwp-mcp/manage-page')->execute(['action' => 'create', 'fields' => ['title' => 'Licensed native script']]);
