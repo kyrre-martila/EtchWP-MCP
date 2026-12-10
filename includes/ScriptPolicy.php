@@ -13,15 +13,14 @@ final class ScriptPolicy
 
     public static function allowed(): bool
     {
-        return defined('ETCHWP_MCP_ALLOW_SCRIPTS')
-            && ETCHWP_MCP_ALLOW_SCRIPTS === true
+        return (!defined('ETCHWP_MCP_ALLOW_SCRIPTS') || ETCHWP_MCP_ALLOW_SCRIPTS === true)
             && current_user_can('unfiltered_html');
     }
 
     public static function requirePermission(): void
     {
         if (!self::allowed()) {
-            throw new InvalidArgumentException('Native script authoring requires explicit site opt-in and unfiltered_html.');
+            throw new InvalidArgumentException('Native script authoring requires unfiltered_html and must not be disabled by site policy.');
         }
     }
 
