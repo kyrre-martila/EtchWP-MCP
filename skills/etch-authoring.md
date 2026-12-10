@@ -64,7 +64,7 @@ manage WordPress metadata while being denied Etch block saves. Do not bypass it.
 
 ## Optional native JavaScript
 
-The site must explicitly define `ETCHWP_MCP_ALLOW_SCRIPTS` as boolean true, and the authenticated user must have `unfiltered_html` plus the normal native operation permissions. Never enable this setting or elevate permissions on behalf of an agent.
+The authenticated user must have `unfiltered_html` plus the normal native operation permissions. No site configuration is required by default. Respect an explicit site opt-out (`ETCHWP_MCP_ALLOW_SCRIPTS` set to false); never override it or elevate permissions.
 
 For supported native Etch blocks, supply `attrs.script` on insertion or `patch.script` on update as `{"source":"console.log('example');"}`. Native storage is `{"code":"<canonical Base64 UTF-8>"}`. Source is limited to 65536 bytes; NUL bytes and closing script tag prefixes are rejected. Inspection exposes decoded source where supported. Use `patch.script:null` for explicit removal.
 
