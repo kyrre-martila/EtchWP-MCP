@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,10 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 1.3.1 =
+* Enable native JavaScript authoring by default for authorized users; retain explicit site opt-out.
+* Provide directly installable versioned ZIP artifacts.
 
 = 1.3.0 =
 * Add opt-in native Etch JavaScript authoring and inspection with canonical Base64 storage and bounded source validation.
