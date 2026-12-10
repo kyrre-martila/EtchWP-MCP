@@ -378,11 +378,13 @@ final class ContentAbilities
                 $content = $fields['content'] ?? $before['document']['content']['raw'] ?? '';
                 $contentBlocks = parse_blocks($content);
                 ScriptPolicy::requireForChange(parse_blocks($before['document']['content']['raw'] ?? ''), $contentBlocks);
-                if ($action === 'restore' && ScriptPolicy::effectiveInventory($contentBlocks)) {
+                $fields['status'] ??= $action === 'create' ? 'draft' : ($before['document']['status'] ?? 'draft');
+                $publishing = in_array($fields['status'], ['publish', 'private', 'future'], true)
+                    && $fields['status'] !== ($before['document']['status'] ?? 'draft');
+                if (($action === 'restore' || isset($input['snapshot_id']) || $publishing) && ScriptPolicy::effectiveInventory($contentBlocks)) {
                     ScriptPolicy::requirePermission();
                 }
                 DynamicPolicy::document($contentBlocks, $postType);
-                $fields['status'] ??= $action === 'create' ? 'draft' : ($before['document']['status'] ?? 'draft');
                 if ($fields['status'] === 'future') {
                     $date = rest_get_date_with_gmt($fields['date'] ?? $before['document']['date'] ?? '');
                     if (!$date || strtotime($date[1] . ' UTC') <= time()) {
