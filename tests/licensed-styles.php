@@ -121,3 +121,11 @@ ob_start();
 do_action('wp_head');
 $scriptHead = ob_get_clean();
 licensedCheck(str_contains($scriptHead, $scriptSource), 'Licensed Etch emits native script source in frontend head');
+
+$scriptInspection = wp_get_ability('etchwp-mcp/inspect-page')->execute(['id' => $scriptPage['id']]);
+licensedCheck(!is_wp_error($scriptInspection), 'Native browser fixture can be inspected');
+$scriptPublished = wp_get_ability('etchwp-mcp/manage-page')->execute([
+    'action' => 'publish', 'id' => $scriptPage['id'], 'expected_revision' => $scriptInspection['revision'],
+]);
+licensedCheck(!is_wp_error($scriptPublished) && get_post_status($scriptPage['id']) === 'publish', 'Native browser fixture published');
+file_put_contents('/tmp/native-script-browser.json', wp_json_encode(['id' => $scriptPage['id']]));
