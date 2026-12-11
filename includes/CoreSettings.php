@@ -12,7 +12,7 @@ final class CoreSettings
 {
     private const ROUTE = '/wp/v2/settings';
     private const MAP = [
-        'show_on_front' => 'show_on_front', 'page_on_front' => 'page_on_front', 'page_for_posts' => 'page_for_posts',
+        'show_on_front' => 'show_on_front', 'page_on_front' => 'page_on_front', 'page_for_posts' => 'page_for_posts', 'posts_per_page' => 'posts_per_page',
     ];
 
     private static function catalogue(): array
@@ -44,7 +44,7 @@ final class CoreSettings
         $available = [];
         $unavailable = [];
         foreach (self::MAP as $name => $option) {
-            $type = in_array($name, ['page_on_front', 'page_for_posts'], true) ? 'integer' : 'string';
+            $type = in_array($name, ['page_on_front', 'page_for_posts', 'posts_per_page'], true) ? 'integer' : 'string';
             if (($owners[$name] ?? []) !== [$option] || !isset($schema[$name]) || !empty($schema[$name]['readonly']) || ($schema[$name]['type'] ?? '') !== $type) {
                 $unavailable[$name] = 'Native field is unavailable, read-only or its setting ownership is ambiguous.';
             } else {
@@ -127,7 +127,7 @@ final class CoreSettings
                 $page = $input['page'] ?? 1;
                 return ['revision' => NativeResource::revision($state), 'encoding' => 'base64', 'content' => base64_encode(substr($bytes, ($page - 1) * 32768, 32768)), 'has_more' => strlen($bytes) > $page * 32768, 'sha256' => hash('sha256', $bytes)];
             }
-            return $state + ['revision' => NativeResource::revision($state), 'scope' => 'Native front/posts-page assignments only.'];
+            return $state + ['revision' => NativeResource::revision($state), 'scope' => 'Native front/posts-page assignments and posts per page.'];
         } catch (\Throwable $error) {
             return self::safeFailure($error, null, false);
         }
@@ -152,6 +152,9 @@ final class CoreSettings
             }
             if ($value !== null && in_array($key, ['page_on_front', 'page_for_posts'], true) && $value < 0) {
                 throw new InvalidArgumentException('Native page IDs must be nonnegative.');
+            }
+            if ($key === 'posts_per_page' && (!is_int($value) || $value < 1 || $value > 100)) {
+                throw new InvalidArgumentException('Posts per page must be an integer from 1 to 100.');
             }
             if (($before['document'][$key] ?? null) === null) {
                 $missing = new \stdClass();
