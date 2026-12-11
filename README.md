@@ -31,7 +31,7 @@ The integration uses native WordPress, Etch and Automatic.css functionality rath
 |---|---|
 | WordPress | 6.9 or later |
 | PHP | 8.1 or later |
-| WordPress MCP Adapter | 0.7.2 tested |
+| WordPress MCP Adapter | 0.7.2 or 0.7.3 |
 | Etch | 1.9.2 tested |
 | Automatic.css | 4.0.3 tested, optional |
 | HTTPS | Required for remote OAuth connections |
