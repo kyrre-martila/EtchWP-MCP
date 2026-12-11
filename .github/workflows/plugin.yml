@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.1'
@@ -150,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           tree=$(git rev-parse HEAD^{tree})
-          for run in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/plugin.yml/runs?status=success&per_page=100" --jq '.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch") | .id'); do
+          for run in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/plugin.yml/runs?status=success&per_page=100" --jq '.workflow_runs[] | select((.event == "pull_request" or .event == "workflow_dispatch") and .head_repository.full_name == .repository.full_name) | .id'); do
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
             candidate=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$sha" --jq .tree.sha)
             [[ "$candidate" == "$tree" ]] || continue
