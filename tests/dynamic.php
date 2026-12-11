@@ -77,4 +77,21 @@ if (is_wp_error($emptyComponent)) {
 }
 $emptyHtml = do_blocks(serialize_blocks([dynamicBlock('etch/component', ['ref' => $emptyComponent['id'], 'attributes' => []])]));
 dynamicCheck(str_contains($emptyHtml, 'No sponsors yet'), 'Native conditions and array length expressions render an empty state');
+register_post_type('club_sponsor', ['public' => true, 'publicly_queryable' => false, 'show_in_rest' => true]);
+register_post_type('club_internal', ['public' => false, 'show_in_rest' => true]);
+wp_insert_post(['post_type' => 'club_sponsor', 'post_title' => 'Visible sponsor', 'post_status' => 'publish']);
+wp_insert_post(['post_type' => 'club_sponsor', 'post_title' => 'Private sponsor', 'post_status' => 'private']);
+wp_insert_post(['post_type' => 'club_sponsor', 'post_title' => 'Protected sponsor', 'post_status' => 'publish', 'post_password' => 'secret']);
+$sponsorPreset = $preset;
+$sponsorPreset['name'] = 'Club sponsors';
+$sponsorPreset['key'] = 'clubSponsors';
+$sponsorPreset['config']['args']['post_type'] = 'club_sponsor';
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'club-sponsors', 'fields' => $sponsorPreset]])), 'Public CPT without single routes supports internal loops');
+$sponsorPreview = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'preview', 'id' => 'club-sponsors']);
+dynamicCheck(!is_wp_error($sponsorPreview) && count($sponsorPreview['items']) === 1, 'Internal loop excludes private and password-protected sponsors');
+$sponsorBlocks = [dynamicBlock('etch/loop', ['loopId' => 'club-sponsors', 'itemId' => 'sponsor'], [dynamicBlock('etch/text', ['content' => '{sponsor.title}'])])];
+$sponsorHtml = do_blocks(serialize_blocks($sponsorBlocks));
+dynamicCheck(str_contains($sponsorHtml, 'Visible sponsor') && !str_contains($sponsorHtml, 'Private sponsor') && !str_contains($sponsorHtml, 'Protected sponsor'), 'Native internal loop renders only public unprotected sponsors');
+$sponsorPreset['config']['args']['post_type'] = 'club_internal';
+dynamicCheck(is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-sponsors', 'fields' => $sponsorPreset]])), 'Non-public CPTs remain refused');
 echo "Completed licensed dynamic phase\n";
