@@ -349,14 +349,8 @@ final class BlockEditor
     {
         $original = $this->original[$block['_handle']];
         if ($block['blockName'] === 'etch/svg') {
-            $before = $original;
-            $after = $attrs;
-            unset($before['script'], $after['script']);
-            if ($before !== $after) {
-                throw new InvalidArgumentException('Only native script changes are supported on existing SVG blocks.');
-            }
-            if (array_key_exists('script', $attrs) && ($attrs['script'] !== ($original['script'] ?? null))) {
-                ScriptPolicy::validate($attrs['script']);
+            if ($original !== $attrs) {
+                self::validateSvg($attrs);
             }
             return;
         }
@@ -587,6 +581,10 @@ final class BlockEditor
 
     private static function validateAttrs(string $name, array $attrs, bool $patch = false): void
     {
+        if ($name === 'etch/svg') {
+            self::validateSvg($attrs);
+            return;
+        }
         if (NativeBlocks::special($name)) {
             NativeBlocks::attributes($name, $attrs);
             return;
@@ -632,6 +630,69 @@ final class BlockEditor
                 }
             }
         }
+    }
+
+    /** Author only bounded, static native SVG sources; never fetch arbitrary URLs. */
+    private static function validateSvg(array $attrs): void
+    {
+        if (!current_user_can('unfiltered_html') || array_diff(array_keys($attrs), ['tag', 'attributes', 'styles', 'script']) || ($attrs['tag'] ?? 'svg') !== 'svg' || !is_array($attrs['attributes'] ?? null)) {
+            throw new InvalidArgumentException('SVG authoring requires unfiltered_html and native SVG attributes.');
+        }
+        $html = $attrs['attributes'];
+        $src = $html['src'] ?? null;
+        if (!is_string($src) || strlen($src) > 90000) {
+            throw new InvalidArgumentException('SVG requires a bounded static source.');
+        }
+        $prefix = 'data:image/svg+xml;base64,';
+        if (str_starts_with($src, $prefix)) {
+            $encoded = substr($src, strlen($prefix));
+            $svg = base64_decode($encoded, true);
+            if ($svg === false || base64_encode($svg) !== $encoded || strlen($svg) > 65536 || preg_match('/<!|<\\?|[{}]|\\x00/', $svg) || !class_exists(\\Etch\\Svg::class) || !class_exists(\\DOMDocument::class)) {
+                throw new InvalidArgumentException('Invalid or unsupported inline SVG.');
+            }
+            $doc = new \\DOMDocument();
+            if (!@$doc->loadXML($svg, LIBXML_NONET) || $doc->documentElement->localName !== 'svg' || $doc->documentElement->namespaceURI !== 'http://www.w3.org/2000/svg') {
+                throw new InvalidArgumentException('SVG requires a valid SVG XML root.');
+            }
+            foreach ($doc->getElementsByTagName('*') as $node) {
+                if ($node->namespaceURI !== 'http://www.w3.org/2000/svg' || !in_array($node->localName, ['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'title', 'desc'], true)) {
+                    throw new InvalidArgumentException('Unsupported SVG element.');
+                }
+                foreach ($node->attributes as $attribute) {
+                    if ($attribute->namespaceURI !== null || !in_array($attribute->name, ['viewBox', 'width', 'height', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'fill-rule', 'clip-rule', 'opacity', 'fill-opacity', 'stroke-opacity', 'transform', 'preserveAspectRatio'], true) || preg_match('/url\\s*\\(|[\\\\\\[\\]{}]/i', $attribute->value)) {
+                        throw new InvalidArgumentException('Unsupported SVG attribute.');
+                    }
+                }
+            }
+            $safe = \\Etch\\Svg::sanitize_svg_uploads($svg);
+            if (!is_string($safe) || !str_contains($safe, '<svg')) {
+                throw new InvalidArgumentException('Native SVG sanitization failed.');
+            }
+        } elseif (!ctype_digit($src) || (string) (int) $src !== $src || get_post_mime_type((int) $src) !== 'image/svg+xml' || !current_user_can('read_post', (int) $src) || !current_user_can('edit_post', (int) $src)) {
+            throw new InvalidArgumentException('SVG sources must be inline data or authorized SVG attachments.');
+        } else {
+            $url = wp_get_attachment_url((int) $src);
+            $uploads = wp_get_upload_dir();
+            $file = get_attached_file((int) $src);
+            $real = is_string($file) ? realpath($file) : false;
+            $base = realpath($uploads['basedir']);
+            if (!is_string($url) || !str_starts_with($url, rtrim($uploads['baseurl'], '/') . '/') || !$real || !$base || !str_starts_with($real, $base . DIRECTORY_SEPARATOR) || !is_file($real) || strtolower(pathinfo($real, PATHINFO_EXTENSION)) !== 'svg' || filesize($real) >= 1048576 || $url !== rtrim($uploads['baseurl'], '/') . '/' . str_replace(DIRECTORY_SEPARATOR, '/', substr($real, strlen($base) + 1))) {
+                throw new InvalidArgumentException('SVG attachment must be a local uploads file.');
+            }
+        }
+        unset($html['src']);
+        if (isset($html['stripColors']) && !in_array($html['stripColors'], ['true', 'false'], true)) {
+            throw new InvalidArgumentException('stripColors must be true or false.');
+        }
+        unset($html['stripColors']);
+        foreach ($html as $key => $value) {
+            if (!preg_match('/\\A(?:class|id|title|role|width|height|aria-[a-z-]+)\\z/', (string) $key) || !is_string($value) || str_contains($value, '{') || str_contains($value, '[')) {
+                throw new InvalidArgumentException('Unsupported SVG wrapper attribute.');
+            }
+        }
+        self::validateAttributes($html, 'svg');
+        unset($attrs['attributes'], $attrs['tag']);
+        self::validateAttrs('etch/element', $attrs);
     }
 
     public static function validateElement(array $attrs): void
