@@ -67,6 +67,32 @@ try {
     if (($state['items'][0]['width'] ?? 0) !== 40 || ($state['items'][0]['height'] ?? 0) !== 20) {
         throw new RuntimeException('Native HTTP variant verification failed');
     }
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>';
+    $block = ['blockName' => 'etch/svg', 'attrs' => ['tag' => 'svg', 'attributes' => ['src' => 'data:image/svg+xml;base64,' . base64_encode($svg), 'aria-hidden' => 'true']], 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []];
+    $validate = new ReflectionMethod(EtchWpMcp\BlockEditor::class, 'validateNew');
+    $validate->invoke(null, $block);
+    $rendered = render_block($block);
+    if (!str_contains($rendered, 'M4 21v-2a8 8 0 0 1 16 0v2')) {
+        throw new RuntimeException('Native SVG did not render the requested icon');
+    }
+    foreach (['https://example.com/icon.svg', 'data:image/svg+xml;base64,!!!', 'data:image/svg+xml;base64,' . base64_encode(str_replace('<circle', '<circle onload="alert(1)"', $svg)), 'data:image/svg+xml;base64,' . base64_encode(str_replace('</svg>', '<script>alert(1)</script></svg>', $svg))] as $bad) {
+        $invalid = $block;
+        $invalid['attrs']['attributes']['src'] = $bad;
+        try {
+            $validate->invoke(null, $invalid);
+        } catch (InvalidArgumentException $error) {
+            continue;
+        }
+        throw new RuntimeException('Unsafe SVG source was accepted');
+    }
+    wp_set_current_user(0);
+    try {
+        $validate->invoke(null, $block);
+        throw new RuntimeException('Unauthorized SVG authoring was accepted');
+    } catch (InvalidArgumentException $error) {
+        wp_set_current_user(1);
+    }
+    echo 'PASS native SVG rendering and negative source/permission checks', PHP_EOL;
     echo 'PASS licensed MCP HTTP upload and responsive variant inspection', PHP_EOL;
 } finally {
     WP_Application_Passwords::delete_application_password(1, $password[1]['uuid']);
