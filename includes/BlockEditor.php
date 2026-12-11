@@ -652,10 +652,10 @@ final class BlockEditor
         if (str_starts_with($src, $prefix)) {
             $encoded = substr($src, strlen($prefix));
             $svg = base64_decode($encoded, true);
-            if ($svg === false || base64_encode($svg) !== $encoded || strlen($svg) > 65536 || preg_match('/<!|<\\?|[{}]|\\x00/', $svg) || !class_exists(\\Etch\\Svg::class) || !class_exists(\\DOMDocument::class)) {
+            if ($svg === false || base64_encode($svg) !== $encoded || strlen($svg) > 65536 || preg_match('/<!|<\\?|[{}]|\\x00/', $svg) || !class_exists(\Etch\Svg::class) || !class_exists(\DOMDocument::class)) {
                 throw new InvalidArgumentException('Invalid or unsupported inline SVG.');
             }
-            $doc = new \\DOMDocument();
+            $doc = new \DOMDocument();
             if (!$doc->loadXML($svg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $doc->documentElement->localName !== 'svg' || $doc->documentElement->namespaceURI !== 'http://www.w3.org/2000/svg') {
                 throw new InvalidArgumentException('SVG requires a valid SVG XML root.');
             }
@@ -669,7 +669,7 @@ final class BlockEditor
                     }
                 }
             }
-            $safe = \\Etch\\Svg::sanitize_svg_uploads($svg);
+            $safe = \Etch\Svg::sanitize_svg_uploads($svg);
             if (!is_string($safe) || !str_contains($safe, '<svg')) {
                 throw new InvalidArgumentException('Native SVG sanitization failed.');
             }
