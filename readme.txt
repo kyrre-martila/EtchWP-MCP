@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.3.1
+Stable tag: 1.4.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,11 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 1.4.0 =
+* Add native Etch SVG icon authoring using inline SVG or authorized local SVG attachments.
+* Validate static SVG sources and reuse native Etch sanitization; reject arbitrary remote sources and unsafe markup.
+* Add licensed SVG rendering and negative security regression tests.
 
 = 1.3.1 =
 * Enable native JavaScript authoring by default for authorized users; retain explicit site opt-out.
