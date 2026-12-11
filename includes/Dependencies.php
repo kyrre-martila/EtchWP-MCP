@@ -7,7 +7,8 @@ namespace EtchWpMcp;
 final class Dependencies
 {
     public const ETCH_VERSION = '1.9.2';
-    public const ADAPTER_VERSION = '0.7.2';
+    public const ADAPTER_VERSION = '0.7.3';
+    public const SUPPORTED_ADAPTER_VERSIONS = ['0.7.2', '0.7.3'];
 
     public static function mcpIssues(): array
     {
@@ -31,11 +32,11 @@ final class Dependencies
         } elseif (!is_plugin_active($adapter)) {
             $issues[] = __('Activate the official MCP Adapter plugin.', 'etchwp-mcp');
         } elseif (
-            $plugins[$adapter]['Version'] !== self::ADAPTER_VERSION ||
+            !in_array($plugins[$adapter]['Version'], self::SUPPORTED_ADAPTER_VERSIONS, true) ||
             !class_exists(\WP\MCP\Core\McpAdapter::class) ||
             !class_exists(\WP\MCP\Transport\HttpTransport::class)
         ) {
-            $issues[] = __('Etch WP MCP requires a working MCP Adapter 0.7.2 installation.', 'etchwp-mcp');
+            $issues[] = __('Etch WP MCP requires a working MCP Adapter 0.7.2 or 0.7.3 installation.', 'etchwp-mcp');
         }
 
         return $issues;

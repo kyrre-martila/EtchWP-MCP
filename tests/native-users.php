@@ -75,3 +75,15 @@ userCheck(!is_wp_error($write->execute($delete)), 'Invitation fixture cleanup');
 $before = $read->execute(['id' => 1]);
 userCheck(is_wp_error($write->execute(['action' => 'update', 'id' => 1, 'expected_revision' => $before['revision'], 'fields' => ['role' => 'subscriber']])), 'Self role change denied');
 userCheck(is_wp_error($write->execute(['action' => 'delete', 'id' => 1, 'expected_revision' => $before['revision'], 'confirm_delete' => true, 'reassign' => $inviteId])), 'Self deletion denied');
+
+$noEmail = ['action' => 'create', 'fields' => ['username' => 'native-no-email-fixture']];
+userCheck(is_wp_error($write->execute($noEmail + ['notify' => true])), 'Welcome requires email');
+$result = $write->execute($noEmail);
+userCheck(!is_wp_error($result) && $result['document']['email'] === '' && $mailCount === 2, 'Create without email');
+$noEmailId = $result['id'];
+userCheck(is_wp_error($write->execute(['action' => 'reset-password', 'id' => $noEmailId, 'expected_revision' => $result['revision'], 'notify' => true])), 'Reset requires email');
+$second = $write->execute(['action' => 'create', 'fields' => ['username' => 'native-empty-email-fixture', 'email' => '']]);
+userCheck(!is_wp_error($second) && $second['document']['email'] === '', 'Multiple users without email');
+foreach ([$result, $second] as $fixture) {
+    userCheck(!is_wp_error($write->execute(['action' => 'delete', 'id' => $fixture['id'], 'expected_revision' => $fixture['revision'], 'confirm_delete' => true, 'reassign' => 1])), 'Email-less fixture cleanup');
+}
