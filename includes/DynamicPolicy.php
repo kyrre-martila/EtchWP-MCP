@@ -485,7 +485,7 @@ final class DynamicPolicy
         if ($type === 'wp-query') {
             $postType = $args['post_type'] ?? '';
             $object = is_string($postType) ? get_post_type_object($postType) : null;
-            if (!$object || !$object->public || !$object->publicly_queryable || ($args['post_status'] ?? '') !== 'publish' || ($args['has_password'] ?? null) !== false) {
+            if (!$object || !$object->public || ($args['post_status'] ?? '') !== 'publish' || ($args['has_password'] ?? null) !== false) {
                 throw new InvalidArgumentException('Post loops require a public post_type, post_status:publish and has_password:false.');
             }
             foreach (['meta_query', 'tax_query'] as $group) {
