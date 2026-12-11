@@ -1019,3 +1019,7 @@ User profile recovery: manage-users action restore requires id, expected_revisio
 ### Iframes
 
 Native iframe elements require WordPress unfiltered_html and an absolute HTTPS src. Raw HTML supports KSES-safe iframe markup for users with unfiltered_html; scripts, event handlers and unsafe flags remain rejected.
+
+## Native SVG icons
+
+Use a leaf `etch/svg` block with `tag: "svg"`, `attributes.src` set to a canonical `data:image/svg+xml;base64,` URI (maximum decoded 64 KiB), or a decimal string identifying an authorized local SVG attachment. Use static class, accessibility and sizing attributes and existing style IDs. Inline SVG accepts static geometric elements only; scripts, external references, styles, XML declarations and arbitrary URLs are rejected. Native Etch sanitization is required. `stripColors` accepts the strings `true` and `false`. Authoring requires `unfiltered_html`. No icon library or remote runtime dependency is needed.
