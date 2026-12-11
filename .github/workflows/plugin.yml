@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   test-and-build:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.release_version == '')
     outputs:
       package: ${{ steps.package.outputs.filename }}
     # Keep the runner within the pinned Playwright release's supported platforms.
@@ -129,10 +130,10 @@ jobs:
 
   release:
     if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_version != '')
-    needs: [test-and-build, plugin-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v6
       - name: Validate release version
@@ -142,15 +143,37 @@ jobs:
           bin/check-release-version "$RELEASE_TAG"
           test "$(sed -n 's/^Stable tag: //p' readme.txt)" = "${RELEASE_TAG#v}"
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+      - name: Locate successful test run for identical source tree
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse HEAD^{tree})
+          for run in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/plugin.yml/runs?status=success&per_page=100" --jq '.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch") | .id'); do
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
+            candidate=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$sha" --jq .tree.sha)
+            [[ "$candidate" == "$tree" ]] || continue
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "plugin-check" and .conclusion == "success") | .id' | grep -q .; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No successful test run for this exact source tree. Run tests first." >&2
+          exit 1
       - uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.test-and-build.outputs.package }}
+          name: etchwp-mcp-${{ env.RELEASE_TAG }}.zip
           path: dist
           skip-decompress: true
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.tested.outputs.run }}
       - uses: actions/download-artifact@v8
         with:
           name: SHA256SUMS
           path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.tested.outputs.run }}
       - name: Verify installation asset
         run: |
           cd dist
