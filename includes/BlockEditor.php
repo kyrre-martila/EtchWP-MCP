@@ -349,8 +349,13 @@ final class BlockEditor
     {
         $original = $this->original[$block['_handle']];
         if ($block['blockName'] === 'etch/svg') {
-            if ($original !== $attrs) {
+            $before = $original;
+            $after = $attrs;
+            unset($before['script'], $after['script']);
+            if ($before !== $after) {
                 self::validateSvg($attrs);
+            } elseif (array_key_exists('script', $attrs) && ($attrs['script'] !== ($original['script'] ?? null))) {
+                ScriptPolicy::validate($attrs['script']);
             }
             return;
         }
@@ -651,7 +656,7 @@ final class BlockEditor
                 throw new InvalidArgumentException('Invalid or unsupported inline SVG.');
             }
             $doc = new \\DOMDocument();
-            if (!@$doc->loadXML($svg, LIBXML_NONET) || $doc->documentElement->localName !== 'svg' || $doc->documentElement->namespaceURI !== 'http://www.w3.org/2000/svg') {
+            if (!$doc->loadXML($svg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $doc->documentElement->localName !== 'svg' || $doc->documentElement->namespaceURI !== 'http://www.w3.org/2000/svg') {
                 throw new InvalidArgumentException('SVG requires a valid SVG XML root.');
             }
             foreach ($doc->getElementsByTagName('*') as $node) {
@@ -676,7 +681,7 @@ final class BlockEditor
             $file = get_attached_file((int) $src);
             $real = is_string($file) ? realpath($file) : false;
             $base = realpath($uploads['basedir']);
-            if (!is_string($url) || !str_starts_with($url, rtrim($uploads['baseurl'], '/') . '/') || !$real || !$base || !str_starts_with($real, $base . DIRECTORY_SEPARATOR) || !is_file($real) || strtolower(pathinfo($real, PATHINFO_EXTENSION)) !== 'svg' || filesize($real) >= 1048576 || $url !== rtrim($uploads['baseurl'], '/') . '/' . str_replace(DIRECTORY_SEPARATOR, '/', substr($real, strlen($base) + 1))) {
+            if (!is_string($url) || !str_starts_with($url, rtrim($uploads['baseurl'], '/') . '/') || !$real || !$base || !str_starts_with($real, $base . DIRECTORY_SEPARATOR) || !is_file($real) || !is_readable($real) || strtolower(pathinfo($real, PATHINFO_EXTENSION)) !== 'svg' || filesize($real) >= 1048576 || $url !== rtrim($uploads['baseurl'], '/') . '/' . str_replace(DIRECTORY_SEPARATOR, '/', substr($real, strlen($base) + 1))) {
                 throw new InvalidArgumentException('SVG attachment must be a local uploads file.');
             }
         }
