@@ -94,4 +94,27 @@ $sponsorHtml = do_blocks(serialize_blocks($sponsorBlocks));
 dynamicCheck(str_contains($sponsorHtml, 'Visible sponsor') && !str_contains($sponsorHtml, 'Private sponsor') && !str_contains($sponsorHtml, 'Protected sponsor'), 'Native internal loop renders only public unprotected sponsors');
 $sponsorPreset['config']['args']['post_type'] = 'club_internal';
 dynamicCheck(is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-sponsors', 'fields' => $sponsorPreset]])), 'Non-public CPTs remain refused');
+register_post_meta('club_team', 'team_url', ['single' => true, 'type' => 'string', 'show_in_rest' => true]);
+$urlBlocks = [dynamicBlock('etch/loop', ['loopId' => 'club-teams', 'itemId' => 'team'], [
+    dynamicBlock('etch/element', ['tag' => 'a', 'attributes' => ['href' => '{team.meta.team_url}']], [dynamicBlock('etch/text', ['content' => 'Sponsor link'])]),
+])];
+update_post_meta($team, 'team_url', 'https://example.org/sponsor');
+$urlEditor = new \EtchWpMcp\BlockEditor('');
+$urlEditor->apply([['op' => 'replace', 'blocks' => $urlBlocks]]);
+\EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page');
+$urlContent = $urlEditor->content();
+dynamicCheck(str_contains(do_blocks($urlContent), 'href="https://example.org/sponsor"'), 'Registered public URL metadata renders through native Etch');
+update_post_meta($team, 'team_url', 'javascript:alert(1)');
+dynamicCheck(!preg_match('/href\s*=\s*["\x27]\s*javascript:/i', do_blocks($urlContent)), 'Native renderer rejects script URLs from raw metadata');
+update_post_meta($team, 'team_url', 'https://example.org/" onclick="alert(1)');
+$urlHtml = do_blocks($urlContent);
+$processor = new WP_HTML_Tag_Processor($urlHtml);
+dynamicCheck($processor->next_tag('A') && $processor->get_attribute('onclick') === null, 'Native renderer escapes injected attribute delimiters');
+$urlBlocks[0]['innerBlocks'][0]['attrs']['attributes']['href'] = '{team.meta.unregistered_url}';
+try {
+    \EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page');
+    dynamicCheck(false, 'Unregistered URL metadata must be refused');
+} catch (InvalidArgumentException $error) {
+    dynamicCheck(true, 'URL metadata remains subject to public source policy');
+}
 echo "Completed licensed dynamic phase\n";

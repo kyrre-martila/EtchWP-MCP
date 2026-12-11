@@ -342,8 +342,10 @@ final class DynamicPolicy
             return false;
         }
         self::expression($match[1]);
-        if (in_array($key, ['src', 'href'], true) && !preg_match('/\A(?:this|[a-zA-Z_][a-zA-Z0-9_]*)\.(?:permalink\.(?:full|relative)|featuredImage|thumbnail|image\.url)\z/', $match[1])) {
-            throw new InvalidArgumentException('Dynamic URLs require public permalink/image paths, not arbitrary metadata or property values.');
+        // Native Etch guards script URLs and escapes attributes at render time.
+        // Document validation still checks metadata registration and source scope.
+        if (in_array($key, ['src', 'href'], true) && !preg_match('/\A(?:this|[a-zA-Z_][a-zA-Z0-9_]*)\.(?:permalink\.(?:full|relative)|featuredImage|thumbnail|image\.url|meta\.[a-zA-Z0-9_]+)\z/', $match[1])) {
+            throw new InvalidArgumentException('Dynamic URLs require public permalink, image or registered metadata paths.');
         }
         return true;
     }
