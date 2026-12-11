@@ -20,9 +20,9 @@ trap cleanup EXIT
 
 bin/build-zip
 curl --fail --location --silent --show-error \
-    https://github.com/WordPress/mcp-adapter/releases/download/v0.7.2/mcp-adapter.zip \
+    https://github.com/WordPress/mcp-adapter/releases/download/v0.7.3/mcp-adapter.zip \
     -o "$test_root/mcp-adapter.zip"
-(cd "$test_root" && sha256sum -c <<< "baab734f26bd347a87947d141bb0728a8594ab7f17af03d2ae2e95e31d828b5b  mcp-adapter.zip")
+(cd "$test_root" && sha256sum -c <<< "425fe58a58a4ab938d8135556c8baf272f11cd2622b49b3ddfed43cdebff942d  mcp-adapter.zip")
 unzip -q "$test_root/mcp-adapter.zip" -d "$test_root"
 unzip -q dist/etchwp-mcp.zip -d "$test_root"
 

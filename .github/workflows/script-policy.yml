@@ -1,8 +1,10 @@
 name: Native script policy
 on:
   pull_request:
-  push:
-    branches: [main, feature/native-etch-javascript]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
