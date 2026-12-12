@@ -154,6 +154,11 @@ final class DynamicPolicy
                 if (preg_match('/\A(?:\x27[^\x27]*\x27|"[^"]*")\z/', $path)) {
                     continue; // Complete native string literal, not an executable fallback chain.
                 }
+                // Public paths may use the same verified pure literal modifiers as dynamic text.
+                if (preg_match('/\A[a-zA-Z_]\w*\./', $path)) {
+                    self::path($path, $postType, $aliases);
+                    continue;
+                }
                 if (preg_match('/[{}()\[\]?&|]/', $path)) {
                     throw new InvalidArgumentException('Unverified native loop parameter expression.');
                 }
