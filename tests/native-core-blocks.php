@@ -27,7 +27,7 @@ $corePreservationEditor = new \EtchWpMcp\BlockEditor($corePreservation);
 $corePreservationEditor->apply([['op' => 'insert', 'block' => parse_blocks('<!-- wp:paragraph --><p>Added presentation content</p><!-- /wp:paragraph -->')[0]]]);
 coreCheck(str_starts_with($corePreservationEditor->content(), $corePreservation), 'Core presentation validation preserves freeform null-name nodes and unknown native blocks');
 $coreCatalogue = wp_get_ability('etchwp-mcp/inspect-content')->execute(['mode' => 'block-types']);
-coreCheck(!is_wp_error($coreCatalogue) && count($coreCatalogue['items']) === 30 && isset($coreCatalogue['items'][0]['attributes']), 'Existing content ability discovers native schemas for 30 core presentation blocks');
+coreCheck(!is_wp_error($coreCatalogue) && in_array('core/post-template', array_column($coreCatalogue['items'], 'name'), true) && isset($coreCatalogue['items'][0]['attributes']), 'Content discovery includes the native post template and block schemas');
 $coreCases = [
     'paragraph' => '<p>Club news</p>',
     'heading' => '<h2 class="wp-block-heading">Club heading</h2>',
@@ -185,6 +185,9 @@ $author = wp_insert_user(['user_login' => 'mcp-shortcode-author', 'user_pass' =>
 coreCheck(is_int($author), 'Shortcode author fixture created');
 wp_set_current_user($author);
 coreCheck(!current_user_can('unfiltered_html'), 'Author has filtered HTML permissions');
+$customQuery = '<!-- wp:query {"query":{"inherit":false,"postType":"post","perPage":2},"enhancedPagination":true} --><div class="wp-block-query"><!-- wp:post-template --><!-- wp:paragraph --><p>Native query item</p><!-- /wp:paragraph --><!-- /wp:post-template --></div><!-- /wp:query -->';
+$query = coreContentCall(['action' => 'create', 'fields' => ['title' => 'Author native query', 'blocks' => parse_blocks($customQuery)]]);
+coreCheck(parse_blocks(get_post($query['id'])->post_content) === parse_blocks($customQuery), 'An author can persist a native configured query with a post template and enhanced pagination');
 $executions = 0;
 add_shortcode('mcp_author_shortcode', static function () use (&$executions): string {
     ++$executions;

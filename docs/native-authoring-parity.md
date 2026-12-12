@@ -2,7 +2,7 @@
 
 Etch 1.9.2 registers authenticated GET routes for post-type discovery, loop presets, query previews and main-query previews. MCP uses the installed REST route callbacks. Preset preview discovery identifies registered Etch collection routes that accept the native string-valued JSON `query_args` parameter. Template previews additionally take a `slug`. WooCommerce availability is checked by Etch when it handles the product query. A listed route signals a discoverable request contract. Its permission callback and live dependencies determine whether it works for the current user.
 
-In Etch 1.9.2 the default route read capability is `edit_posts`. The default write callback checks `edit_posts` and `manage_options`. Query endpoints may return data the corresponding WordPress public REST endpoints project differently. MCP follows the equivalent Etch authoring endpoint for those previews. Etch evaluates expressions, parameters and shortcode providers at render time.
+In Etch 1.9.2 the default route read capability is `edit_posts`. The default write callback checks `edit_posts` and `manage_options`. Query endpoints may return data the corresponding WordPress public REST endpoints project differently. MCP follows the equivalent Etch authoring endpoint for those previews. Etch evaluates expressions, parameters and shortcode providers at render time. WordPress evaluates configured and inherited core query blocks, post templates and pagination.
 
 ## Safeguards and remaining compatibility gaps
 

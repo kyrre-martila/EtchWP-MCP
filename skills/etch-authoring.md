@@ -662,10 +662,8 @@ const template = await run("manage-library", {kind:"templates", action:"create",
 // the page itself remains draft until an explicit manage-page publish action.
 ```
 
-For a sports club, register public team/match/sponsor CPTs and sanitized REST
-fields through trusted WordPress/site tooling before this workflow. Replace the
-post query with verified CPT queries; related matches use a registered public
-team-ID metadata filter (`value:"$teamId"`) and nested loop parameters
+For a sports club, register team, match and sponsor CPTs through the site’s WordPress tooling before this workflow. Replace the
+post query with verified CPT queries; related matches use a team-ID metadata filter (`value:"$teamId"`) and nested loop parameters
 `{"$teamId":"team.id"}`. Use distinct aliases and core hierarchy templates
 `single-{post_type}` / `archive-{post_type}`. Taxonomy queries use `wp-terms`.
 Registered metadata is not automatically hydrated into arbitrary relationship
@@ -819,7 +817,7 @@ filters, dynamic references and nonparticipating writers remain acceptance limit
 5. Create native block navigation with public links. Insert core/navigation ref
    into a reusable Etch header component; create footer/card components. Apply
    existing ACSS classes/variables and project-specific native styles.
-6. Create bounded team/match/sponsor query presets. Bind public fields inside
+6. Create bounded team/match/sponsor query presets. Bind metadata from the current Etch context inside
    nested loops; use $teamId with the raw parent path team.id. Format dates with
    dateFormat("d.m.Y") and safe text transforms such as toSlug().
 7. Build a draft native page, single-team and archive-match layouts using native
@@ -899,7 +897,7 @@ Historical post/CPT revisions remain available in the native WordPress editor. M
 
 ### Native WordPress presentation blocks
 
-Use `inspect-content` mode `block-types` to discover 24 verified installed core presentation schemas and parent constraints. Core blocks require their complete native parsed HTML representation: attrs, innerBlocks, innerHTML, innerContent. Omit HTML-derived schema attributes marked source. Inspect an existing native block for its complete serialized representation. Edit one block with `replace-node`, target and complete block; optional as creates an ephemeral batch reference. Preserve native child placeholders and wrapper markup when replacing a container. Etch blocks continue using their existing empty-innerHTML schemas. Script safeguards and the verified core block authoring contract still apply; use native Etch dynamic blocks for verified expressions. Backend rendering is tested; editor round-trip acceptance is still pending.
+Use `inspect-content` mode `block-types` to discover the installed core presentation schemas exposed by the patch editor and parent constraints. Core blocks require their complete native parsed HTML representation: attrs, innerBlocks, innerHTML, innerContent. Omit HTML-derived schema attributes marked source. Inspect an existing native block for its complete serialized representation. Edit one block with `replace-node`, target and complete block; optional as creates an ephemeral batch reference. Preserve native child placeholders and wrapper markup when replacing a container. Etch blocks continue using their existing empty-innerHTML schemas. Script safeguards and the verified core block authoring contract still apply; use native Etch dynamic blocks for verified expressions. Backend rendering is tested; editor round-trip acceptance is still pending.
 
 ### Inspect responsive images
 

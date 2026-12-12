@@ -27,6 +27,7 @@ register_post_type('club_team', ['public' => true, 'show_in_rest' => true, 'supp
 register_post_meta('club_team', 'team_level', ['single' => true, 'type' => 'string', 'show_in_rest' => true]);
 $team = wp_insert_post(['post_type' => 'club_team', 'post_title' => 'First team', 'post_status' => 'publish']);
 update_post_meta($team, 'team_level', 'Senior');
+update_post_meta($team, 'unregistered_url', 'https://example.org/unregistered');
 $private = wp_insert_post(['post_type' => 'club_team', 'post_title' => 'Private team', 'post_status' => 'private']);
 $preset = ['name' => 'Club teams', 'key' => 'clubTeams', 'global' => true, 'config' => ['type' => 'wp-query', 'args' => ['post_type' => 'club_team', 'post_status' => 'publish', 'has_password' => false, 'posts_per_page' => 10, 'orderby' => 'title', 'order' => 'ASC']]];
 $op = ['op' => 'create', 'id' => 'club-teams', 'fields' => $preset];
@@ -117,9 +118,11 @@ $adminId = get_current_user_id();
 $largePreset = $preset;
 $largePreset['config']['args']['posts_per_page'] = 51;
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $largePreset]], true)), 'Etch accepts larger query pages');
-update_post_meta($team, 'unregistered_url', 'https://example.org/unregistered');
 $unregistered = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $pageId, 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'replace', 'blocks' => $urlBlocks]]]);
-dynamicCheck(!is_wp_error($unregistered) && str_contains(do_blocks(get_post($pageId)->post_content), 'https://example.org/unregistered'), 'Etch renders unregistered URL metadata saved through MCP');
+if (is_wp_error($unregistered)) {
+    throw new RuntimeException($unregistered->get_error_message());
+}
+dynamicCheck(str_contains(do_blocks(get_post($pageId)->post_content), 'https://example.org/unregistered'), 'Etch renders unregistered URL metadata saved through MCP');
 wp_set_current_user($editorId);
 try {
     $nativePermission = \EtchWpMcp\EtchGateway::permission(new WP_REST_Request('PUT', '/etch-api/loops')) === null;

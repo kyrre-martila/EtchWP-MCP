@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /** Verified core presentation blocks, not an arbitrary registered-renderer executor. */
 final class CoreBlocks
 {
-    private const TYPES = ['paragraph', 'heading', 'list', 'list-item', 'quote', 'pullquote', 'preformatted', 'code', 'verse', 'spacer', 'separator', 'group', 'columns', 'column', 'buttons', 'button', 'details', 'table', 'media-text', 'cover', 'image', 'gallery', 'audio', 'video', 'query', 'query-pagination', 'query-pagination-previous', 'query-pagination-numbers', 'query-pagination-next', 'shortcode'];
+    private const TYPES = ['paragraph', 'heading', 'list', 'list-item', 'quote', 'pullquote', 'preformatted', 'code', 'verse', 'spacer', 'separator', 'group', 'columns', 'column', 'buttons', 'button', 'details', 'table', 'media-text', 'cover', 'image', 'gallery', 'audio', 'video', 'query', 'post-template', 'query-pagination', 'query-pagination-previous', 'query-pagination-numbers', 'query-pagination-next', 'shortcode'];
 
     public static function supports(?string $name): bool
     {
@@ -57,12 +57,6 @@ final class CoreBlocks
             throw new InvalidArgumentException('Use the installed core block attribute schema. Unknown existing data is preserved when untouched.');
         }
         NativeBlocks::safeValue($attrs);
-        if ($name === 'core/query' && ($attrs['query'] ?? null) !== ['inherit' => true]) {
-            throw new InvalidArgumentException('Only inherited main queries are supported; query must contain inherit: true only.');
-        }
-        if ($name === 'core/query' && !empty($attrs['enhancedPagination']) && !(current_user_can('edit_posts') && current_user_can('manage_options'))) {
-            throw new InvalidArgumentException('Enhanced pagination requires native Etch authoring permissions.');
-        }
         if (!empty($attrs['metadata']['bindings'])) {
             throw new InvalidArgumentException('Core block bindings need a verified public source policy; use native Etch dynamic blocks.');
         }

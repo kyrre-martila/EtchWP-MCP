@@ -23,7 +23,7 @@ final class NativeBlocks
         if ($name === 'core/block') {
             $ref = $attrs['ref'] ?? null;
             $post = is_int($ref) ? get_post($ref) : null;
-            if (array_diff(array_keys($attrs), ['ref']) || !$post || $post->post_type !== 'wp_block' || $post->post_status !== 'publish' || get_post_meta($ref, 'etch_component_html_key', true) || !current_user_can('read_post', $ref) || !current_user_can('edit_post', $ref)) {
+            if (array_diff(array_keys($attrs), ['ref']) || !$post || $post->post_type !== 'wp_block' || $post->post_status !== 'publish' || get_post_meta($ref, 'etch_component_html_key', true) || !current_user_can('read_post', $ref)) {
                 throw new InvalidArgumentException('Pattern references require an authorized published native pattern. Use etch/component for components.');
             }
             return;
@@ -86,7 +86,7 @@ final class NativeBlocks
         }
         $ref = $attrs['ref'] ?? null;
         $post = is_int($ref) ? get_post($ref) : null;
-        if (!$post || $post->post_type !== 'wp_block' || $post->post_status !== 'publish' || !get_post_meta($ref, 'etch_component_html_key', true) || !current_user_can('edit_post', $ref)) {
+        if (!$post || $post->post_type !== 'wp_block' || $post->post_status !== 'publish' || !get_post_meta($ref, 'etch_component_html_key', true) || !current_user_can('read_post', $ref)) {
             throw new InvalidArgumentException('Component reference is missing or unauthorized.');
         }
         self::safeValue($attrs['attributes'] ?? []);
