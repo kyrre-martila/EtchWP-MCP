@@ -51,4 +51,13 @@ foreach (['projection_plain', 'projection_array'] as $key) {
     projectionCheck(true, 'Explicit public scalar contract remains available: ' . $key);
 }
 wp_set_current_user(1);
+foreach (['projection_edit', 'projection_redacted', 'projection_enum'] as $key) {
+    $denied = false;
+    try {
+        \EtchWpMcp\DynamicPolicy::expression('this.meta.' . $key, 'post');
+    } catch (InvalidArgumentException $error) {
+        $denied = true;
+    }
+    projectionCheck($denied, 'Administrator cannot bypass explicit REST projection: ' . $key);
+}
 wp_delete_post($id, true);
