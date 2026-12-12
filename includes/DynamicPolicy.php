@@ -29,7 +29,7 @@ final class DynamicPolicy
             return;
         }
         if ($root === 'site') {
-            if (!in_array($path, ['name', 'description', 'home_url', 'url', 'language', 'locale'], true)) {
+            if (!in_array($path, ['name', 'description', 'home_url', 'url', 'language', 'locale', 'currentDate'], true)) {
                 throw new InvalidArgumentException('Unsupported public site field.');
             }
             return;
