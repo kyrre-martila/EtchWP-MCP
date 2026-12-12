@@ -33,7 +33,7 @@ register_setting('general', $secretOption, ['type' => 'string', 'show_in_rest' =
 update_option($secretOption, $secretValue);
 $initial = coreSettingRead();
 coreSettingCheck(!str_contains(wp_json_encode($initial), $secretValue), 'Provider secrets are excluded');
-coreSettingCheck(count($initial['available_fields']) === 3 && !array_diff($initial['available_fields'], ['show_on_front', 'page_on_front', 'page_for_posts']), 'Only front/posts-page assignments are exposed');
+coreSettingCheck(count($initial['available_fields']) === 5 && !array_diff($initial['available_fields'], ['show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page', 'permalink_structure']), 'Only curated reading and permalink settings are exposed');
 foreach (['title', 'description', 'timezone', 'site_logo', 'email', 'url'] as $key) {
     coreSettingCheck(is_wp_error(coreSettingWrite([$key => 'unsupported'], true)), 'Reject removed setting ' . $key);
 }
