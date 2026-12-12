@@ -117,7 +117,7 @@ final class NativeBlocks
                 throw new InvalidArgumentException('Unsafe component property value.');
             }
             $safe = self::text($value);
-            if (preg_match('/[{}]/', $safe) || preg_match('/\[[a-zA-Z_][^]]*\]/', $safe)) {
+            if (preg_match('/\[[a-zA-Z_][^]]*\]/', $safe)) {
                 throw new InvalidArgumentException('Unsupported expression or shortcode in component value.');
             }
         } elseif (is_array($value)) {

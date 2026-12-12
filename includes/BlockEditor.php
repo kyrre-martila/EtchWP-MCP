@@ -543,47 +543,14 @@ final class BlockEditor
             }
             self::validateAttributes([$key => $value], $tag);
         }
-        // Official Etch docs define paired braces as expression delimiters, including
-        // string literals. Without the licensed parser, ambiguous pairs are not guessed.
-        $candidates = static function (string $text): array {
-            if (preg_match_all('/\{(?:[^{}]|(?R))*\}/s', $text, $matches) === false) {
-                throw new InvalidArgumentException('Expression candidate scan exceeded its limits.');
-            }
-            $tokens = $matches[0];
-            global $shortcode_tags;
-            $found = $shortcode_tags ? preg_match_all('/' . get_shortcode_regex(array_keys($shortcode_tags)) . '/s', $text, $shortcodes, PREG_SET_ORDER) : 0;
-            if ($found === false) {
-                throw new InvalidArgumentException('Shortcode scan exceeded its limits.');
-            }
-            if ($found) {
-                foreach ($shortcodes as $shortcode) {
-                    if ($shortcode[1] !== '[' || $shortcode[6] !== ']') {
-                        $tokens[] = $shortcode[0];
-                    }
-                }
-            }
-            return array_count_values($tokens);
-        };
-        // Keeping an expression must not move it from visible text into a URL or
-        // another executable attribute context. Attribute contexts are compared too.
-        $attributeCandidates = static function (string $html) use ($candidates): array {
-            $tokens = [];
-            $processor = new \WP_HTML_Tag_Processor($html);
-            while ($processor->next_tag()) {
-                foreach ($processor->get_attribute_names_with_prefix('') ?? [] as $key) {
-                    $value = $processor->get_attribute($key);
-                    foreach ($candidates(is_string($value) ? $value : '') as $token => $count) {
-                        $context = wp_json_encode([$processor->get_tag(), $key, $token]);
-                        $tokens[$context] = ($tokens[$context] ?? 0) + $count;
-                    }
-                }
-            }
-            return $tokens;
-        };
-        $before = $candidates($original) + $attributeCandidates($original);
-        foreach ($candidates($content) + $attributeCandidates($content) as $token => $count) {
-            if ($count > ($before[$token] ?? 0)) {
-                throw new InvalidArgumentException('New paired-brace expression candidates or registered shortcodes are not supported. Use HTML entities for literal braces or escaped shortcodes.');
+        // Shortcode execution is separate from native dynamic expression authoring.
+        global $shortcode_tags;
+        if ($shortcode_tags && !current_user_can('unfiltered_html')) {
+            $pattern = '/' . get_shortcode_regex(array_keys($shortcode_tags)) . '/s';
+            preg_match_all($pattern, $original, $before);
+            preg_match_all($pattern, $content, $after);
+            if (array_diff($after[0], $before[0])) {
+                throw new InvalidArgumentException('New executable shortcodes require unfiltered_html.');
             }
         }
     }
