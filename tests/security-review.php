@@ -38,6 +38,8 @@ function reviewEdit(int $id, array $operations, bool $dry = false): mixed
 register_post_type('review_a', ['public' => true, 'show_in_rest' => true, 'has_archive' => true, 'supports' => ['custom-fields']]);
 register_post_type('review_b', ['public' => true, 'show_in_rest' => true, 'has_archive' => true, 'supports' => ['custom-fields']]);
 register_post_meta('review_a', 'review_field', ['type' => 'string', 'single' => true, 'show_in_rest' => true]);
+register_post_meta('review_b', 'review_field', ['type' => 'string', 'single' => true, 'show_in_rest' => false]);
+register_post_meta('page', 'review_field', ['type' => 'string', 'single' => true, 'show_in_rest' => false]);
 $a = wp_insert_post(['post_type' => 'review_a', 'post_status' => 'publish', 'post_title' => 'Public review A']);
 $b = wp_insert_post(['post_type' => 'review_b', 'post_status' => 'publish', 'post_title' => 'Public review B']);
 update_post_meta($a, 'review_field', 'Public value');

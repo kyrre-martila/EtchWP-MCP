@@ -29,7 +29,7 @@ final class DynamicPolicy
             return;
         }
         if ($root === 'site') {
-            if (!in_array($path, ['name', 'description', 'home_url', 'url', 'language', 'locale'], true)) {
+            if (!in_array($path, ['name', 'description', 'home_url', 'url', 'language', 'locale', 'currentDate'], true)) {
                 throw new InvalidArgumentException('Unsupported public site field.');
             }
             return;
@@ -41,6 +41,10 @@ final class DynamicPolicy
                     throw new InvalidArgumentException('Metadata source post type cannot be established; access refused.');
                 }
                 $definition = get_registered_meta_keys('post', $postType)[$field] ?? get_registered_meta_keys('post', '')[$field] ?? null;
+                // Native administrators can author unregistered fields, but explicit privacy and REST projections still apply.
+                if (!$definition && current_user_can('edit_posts') && current_user_can('manage_options') && !is_protected_meta($field, 'post')) {
+                    return;
+                }
                 if (!$definition || empty($definition['show_in_rest']) || is_protected_meta($field, 'post')) {
                     throw new InvalidArgumentException('Dynamic metadata must be explicitly registered for REST exposure on the source post type.');
                 }
@@ -83,6 +87,27 @@ final class DynamicPolicy
 
     private static function validModifier(string $method, string $args): bool
     {
+        $registry = \Etch\Blocks\Global\Utilities\Modifiers::class;
+        $parser = \Etch\Blocks\Global\Utilities\ModifierParser::class;
+        $processor = \Etch\Blocks\Global\Utilities\DynamicContentProcessor::class;
+        if (current_user_can('edit_posts') && current_user_can('manage_options') && is_callable([$registry, 'has_modifier']) && is_callable([$parser, 'split_args']) && is_callable([$processor, 'infer_literal'])) {
+            // Decoding can reintroduce markup after validation; applyData evaluates additional expressions.
+            if (in_array($method, ['applyData', 'htmlDecode'], true) || !$registry::has_modifier($method)) {
+                return false;
+            }
+            if (in_array($method, ['truncateChars', 'truncateWords'], true) && (!ctype_digit($args) || (int) $args < 1 || (int) $args > 1000)) {
+                return false;
+            }
+            if (in_array($method, ['round', 'numberFormat'], true) && $args !== '' && (!ctype_digit($args) || (int) $args > 6)) {
+                return false;
+            }
+            foreach ($parser::split_args($args) as $argument) {
+                if ((is_numeric(trim($argument)) && !is_finite((float) trim($argument))) || !($processor::infer_literal(trim($argument))['resolved'] ?? false)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         $noArgs = ['toUpperCase', 'toLowerCase', 'trim', 'ltrim', 'rtrim', 'length', 'toSlug', 'toString', 'toBool', 'stripTags', 'htmlEncode', 'urlEncode', 'toInt', 'ceil', 'floor', 'round', 'isTruthy', 'isFalsy'];
         if ($args === '' && in_array($method, $noArgs, true)) {
             return true;
@@ -153,6 +178,11 @@ final class DynamicPolicy
                 $path = trim($value);
                 if (preg_match('/\A(?:\x27[^\x27]*\x27|"[^"]*")\z/', $path)) {
                     continue; // Complete native string literal, not an executable fallback chain.
+                }
+                // Public paths may use the same verified pure literal modifiers as dynamic text.
+                if (preg_match('/\A[a-zA-Z_]\w*\./', $path)) {
+                    self::path($path, $postType, $aliases);
+                    continue;
                 }
                 if (preg_match('/[{}()\[\]?&|]/', $path)) {
                     throw new InvalidArgumentException('Unverified native loop parameter expression.');
@@ -404,7 +434,7 @@ final class DynamicPolicy
             }
             if (($preset['config']['type'] ?? '') === 'main-query') {
                 $key = ltrim((string) $key, '$');
-                if ($key === 'count' && (!is_int($value) || $value < 1 || $value > 50) || $key === 'offset' && (!is_int($value) || $value < 0 || $value > 10000) || $key === 'order' && !in_array($value, ['ASC', 'DESC'], true) || $key === 'orderby' && !in_array($value, ['date', 'title', 'modified', 'ID', 'menu_order'], true)) {
+                if ($key === 'count' && (!is_int($value) || $value < 1 || $value > (current_user_can('edit_posts') && current_user_can('manage_options') ? 500 : 50)) || $key === 'offset' && (!is_int($value) || $value < 0 || $value > 10000) || $key === 'order' && !in_array($value, ['ASC', 'DESC'], true) || $key === 'orderby' && !in_array($value, ['date', 'title', 'modified', 'ID', 'menu_order'], true)) {
                     throw new InvalidArgumentException('Unsafe main-query paging/sorting parameter.');
                 }
             }
@@ -520,8 +550,8 @@ final class DynamicPolicy
             }
         }
         foreach (['posts_per_page', 'number'] as $limit) {
-            if (isset($args[$limit]) && (!is_int($args[$limit]) || $args[$limit] < 1 || $args[$limit] > 50)) {
-                throw new InvalidArgumentException('Query page size must be 1–50.');
+            if (isset($args[$limit]) && (!is_int($args[$limit]) || $args[$limit] < 1 || $args[$limit] > (current_user_can('edit_posts') && current_user_can('manage_options') ? 500 : 50))) {
+                throw new InvalidArgumentException('Query page size exceeds the authoring limit.');
             }
         }
         if ($type === 'wp-query' && !isset($args['posts_per_page']) || $type === 'wp-terms' && !isset($args['number'])) {

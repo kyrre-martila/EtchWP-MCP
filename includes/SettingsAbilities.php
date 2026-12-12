@@ -14,7 +14,7 @@ final class SettingsAbilities
 
     public static function register(): void
     {
-        NativeResource::register('settings', array_replace(NativeResource::common(), ['scope' => ['type' => 'string', 'enum' => ['preferences', 'wordpress']]]), 'Inspect and update verified non-sensitive Etch boolean preferences. Actions update/restore. Failed batches attempt native compensation and independently report recovery. Snapshots contain only permitted preferences. Global acknowledgement required. scope wordpress is limited to native front/posts-page assignments with recovery.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canAccess']);
+        NativeResource::register('settings', array_replace(NativeResource::common(), ['scope' => ['type' => 'string', 'enum' => ['preferences', 'wordpress']]]), 'Inspect and update verified non-sensitive Etch boolean preferences. Actions update/restore. Failed batches attempt native compensation and independently report recovery. Snapshots contain only permitted preferences. Global acknowledgement required. scope wordpress is limited to native front/posts-page assignments and posts per page with recovery.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canAccess']);
     }
 
     public static function canAccess(mixed $input): bool

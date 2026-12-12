@@ -60,6 +60,7 @@ if (($argv[1] ?? '') === 'verify') {
     publicCheck(!isset($definitions['private_token']), 'Undeclared private field remains inaccessible');
     \EtchWpMcp\DynamicPolicy::expression('this.meta.public_score', 'sport_team');
     publicCheck(true, 'Declared field is authorized in its actual dynamic source context');
+    register_post_meta('sport_match', 'public_score', ['type' => 'number', 'single' => true, 'show_in_rest' => false]);
     try {
         \EtchWpMcp\DynamicPolicy::expression('this.meta.public_score', 'sport_match');
         publicCheck(false, 'Other post type cannot reuse declaration');

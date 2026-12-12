@@ -26,11 +26,28 @@ foreach (['this.id.greater(1)', 'this.id.lessOrEqual(1000000)', 'this.id.numberF
     \EtchWpMcp\DynamicPolicy::expression($expression, 'page');
     settingsCheck(true, 'Verified bounded literal modifier is authorable');
 }
-foreach (['this.id.add(user.id)', 'this.id.add(1e999)', 'this.id.round(999999)', 'this.title.htmlDecode().trim()', 'this.id' . str_repeat('.add(1)', 9), 'user.id.add(1)', 'this.meta._secret.toString().trim()'] as $expression) {
+foreach (['this.id.add(user.id)', 'this.title.applyData()', 'this.title.nonexistentModifier()', 'this.id' . str_repeat('.add(1)', 9), 'user.id.add(1)', 'this.meta._secret.toString().trim()'] as $expression) {
     try {
         \EtchWpMcp\DynamicPolicy::expression($expression, 'page');
         throw new RuntimeException('Unsafe modifier expression was accepted');
     } catch (InvalidArgumentException $error) {
         settingsCheck(true, 'Unsafe dynamic modifier arguments and private roots remain rejected');
     }
+}
+
+$adminId = get_current_user_id();
+$editorId = wp_insert_user(['user_login' => 'modifier-policy-editor', 'user_pass' => wp_generate_password(), 'role' => 'editor']);
+settingsCheck(!is_wp_error($editorId), 'Modifier regression editor created');
+wp_set_current_user($editorId);
+try {
+    foreach (['this.id.add(1e999)', 'this.id.round(999999)', 'this.title.htmlDecode().trim()', 'this.title.applyData()'] as $expression) {
+        try {
+            \EtchWpMcp\DynamicPolicy::expression($expression, 'page');
+            throw new RuntimeException('Restricted editor modifier was accepted');
+        } catch (InvalidArgumentException $error) {
+            settingsCheck(true, 'Editor retains restricted modifier policy');
+        }
+    }
+} finally {
+    wp_set_current_user($adminId);
 }

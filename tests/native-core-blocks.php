@@ -27,7 +27,7 @@ $corePreservationEditor = new \EtchWpMcp\BlockEditor($corePreservation);
 $corePreservationEditor->apply([['op' => 'insert', 'block' => parse_blocks('<!-- wp:paragraph --><p>Added presentation content</p><!-- /wp:paragraph -->')[0]]]);
 coreCheck(str_starts_with($corePreservationEditor->content(), $corePreservation), 'Core presentation validation preserves freeform null-name nodes and unknown native blocks');
 $coreCatalogue = wp_get_ability('etchwp-mcp/inspect-content')->execute(['mode' => 'block-types']);
-coreCheck(!is_wp_error($coreCatalogue) && count($coreCatalogue['items']) === 24 && isset($coreCatalogue['items'][0]['attributes']), 'Existing content ability discovers native schemas for 24 core presentation blocks');
+coreCheck(!is_wp_error($coreCatalogue) && count($coreCatalogue['items']) === 30 && isset($coreCatalogue['items'][0]['attributes']), 'Existing content ability discovers native schemas for 30 core presentation blocks');
 $coreCases = [
     'paragraph' => '<p>Club news</p>',
     'heading' => '<h2 class="wp-block-heading">Club heading</h2>',
@@ -151,5 +151,32 @@ $coreBoundState = wp_get_ability('etchwp-mcp/inspect-content')->execute(['id' =>
 $coreBoundMutation = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'update', 'id' => $coreBoundPost, 'expected_revision' => $coreBoundState['revision'], 'fields' => ['title' => 'Would reuse unverified binding']]);
 coreCheck(is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_title === 'Existing binding fixture', 'Already persisted bindings cannot bypass source policy during content reuse');
 wp_delete_post($coreBoundPost, true); // Remove the deliberately unsafe fixture before unrelated recovery phases.
+
+$shortcodeCalls = 0;
+add_shortcode('mcp_regression', static function ($attrs, $content = '') use (&$shortcodeCalls): string {
+    ++$shortcodeCalls;
+    return esc_html($attrs['label'] ?? '') . ':' . esc_html($content);
+});
+try {
+    $shortcodeMarkup = '<!-- wp:shortcode -->[mcp_regression label="Club"]News[/mcp_regression]<!-- /wp:shortcode -->';
+    $shortcodeEditor = new \EtchWpMcp\BlockEditor('');
+    $shortcodeEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($shortcodeMarkup)]]);
+    coreCheck($shortcodeCalls === 0, 'Shortcode authoring does not execute provider callbacks');
+    coreCheck(str_contains(apply_filters('the_content', $shortcodeEditor->content()), 'Club:News') && $shortcodeCalls === 1, 'Native shortcode renderer handles provider attributes and enclosing content');
+    $shortcodeEditor->apply([['op' => 'replace', 'blocks' => parse_blocks('<!-- wp:shortcode -->[mcp_future_provider arbitrary="value"]<!-- /wp:shortcode -->')]]);
+    coreCheck(str_contains($shortcodeEditor->content(), '[mcp_future_provider arbitrary="value"]'), 'Unregistered shortcode syntax is preserved for future providers');
+} finally {
+    remove_shortcode('mcp_regression');
+}
+
+$archiveMarkup = '<!-- wp:query {"query":{"inherit":true}} --><div class="wp-block-query"><!-- wp:paragraph --><p>Archive content</p><!-- /wp:paragraph --><!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-numbers /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination --></div><!-- /wp:query -->';
+$archiveEditor = new \EtchWpMcp\BlockEditor('');
+$archiveEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($archiveMarkup)]]);
+$archiveBlocks = parse_blocks($archiveEditor->content());
+coreCheck($archiveBlocks[0]['attrs']['query']['inherit'] === true, 'Archive query preserves native main query inheritance');
+coreCheck(array_column($archiveBlocks[0]['innerBlocks'][1]['innerBlocks'], 'blockName') === ['core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next'], 'Archive pagination preserves native navigation children');
+$enhancedArchive = str_replace('"query":{"inherit":true}', '"query":{"inherit":true},"enhancedPagination":true', $archiveMarkup);
+$archiveEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($enhancedArchive)]]);
+coreCheck(parse_blocks($archiveEditor->content())[0]['attrs']['enhancedPagination'] === true, 'Administrator can author native enhanced pagination');
 
 echo 'Completed native core block phase' . PHP_EOL;

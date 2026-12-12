@@ -12,7 +12,7 @@ final class CoreSettings
 {
     private const ROUTE = '/wp/v2/settings';
     private const MAP = [
-        'show_on_front' => 'show_on_front', 'page_on_front' => 'page_on_front', 'page_for_posts' => 'page_for_posts',
+        'show_on_front' => 'show_on_front', 'page_on_front' => 'page_on_front', 'page_for_posts' => 'page_for_posts', 'posts_per_page' => 'posts_per_page', 'permalink_structure' => 'permalink_structure',
     ];
 
     private static function catalogue(): array
@@ -44,7 +44,11 @@ final class CoreSettings
         $available = [];
         $unavailable = [];
         foreach (self::MAP as $name => $option) {
-            $type = in_array($name, ['page_on_front', 'page_for_posts'], true) ? 'integer' : 'string';
+            if ($name === 'permalink_structure') {
+                $available[$name] = ['type' => 'string'];
+                continue;
+            }
+            $type = in_array($name, ['page_on_front', 'page_for_posts', 'posts_per_page'], true) ? 'integer' : 'string';
             if (($owners[$name] ?? []) !== [$option] || !isset($schema[$name]) || !empty($schema[$name]['readonly']) || ($schema[$name]['type'] ?? '') !== $type) {
                 $unavailable[$name] = 'Native field is unavailable, read-only or its setting ownership is ambiguous.';
             } else {
@@ -60,7 +64,23 @@ final class CoreSettings
             if ($method !== 'GET' && array_diff(array_keys($fields), array_keys(self::catalogue()['schema']))) {
                 throw new InvalidArgumentException('Native setting ownership changed before dispatch.');
             }
-            return NativeResource::request($method, self::ROUTE, $fields);
+            if ($method === 'GET') {
+                $fields['_fields'] = array_values(array_diff($fields['_fields'], ['permalink_structure']));
+                $data = (array) NativeResource::request($method, self::ROUTE, $fields);
+                $data['permalink_structure'] = get_option('permalink_structure');
+                return $data;
+            }
+            $permalink = $fields['permalink_structure'] ?? null;
+            unset($fields['permalink_structure']);
+            $result = $fields ? NativeResource::request($method, self::ROUTE, $fields) : [];
+            if ($permalink !== null) {
+                MutationGuard::check();
+                global $wp_rewrite;
+                $wp_rewrite->set_permalink_structure($permalink);
+                // Soft flush only: never write server configuration from MCP.
+                $wp_rewrite->flush_rules(false);
+            }
+            return $result;
         } catch (\Throwable $error) {
             throw new InvalidArgumentException('Native core settings request failed; private provider diagnostics are omitted.');
         }
@@ -108,7 +128,7 @@ final class CoreSettings
             if (($input['mode'] ?? '') === 'schema') {
                 $fields = [];
                 foreach (self::catalogue()['schema'] as $name => $definition) {
-                    $fields[$name] = ['type' => $definition['type'], 'native_reset' => true];
+                    $fields[$name] = ['type' => $definition['type'], 'native_reset' => !in_array($name, ['permalink_structure', 'posts_per_page'], true)];
                 }
                 return ['revision' => NativeResource::revision($state), 'fields' => $fields, 'unavailable' => $state['unavailable'], 'reset' => 'Null requests native deletion/default fallback.'];
             }
@@ -127,7 +147,7 @@ final class CoreSettings
                 $page = $input['page'] ?? 1;
                 return ['revision' => NativeResource::revision($state), 'encoding' => 'base64', 'content' => base64_encode(substr($bytes, ($page - 1) * 32768, 32768)), 'has_more' => strlen($bytes) > $page * 32768, 'sha256' => hash('sha256', $bytes)];
             }
-            return $state + ['revision' => NativeResource::revision($state), 'scope' => 'Native front/posts-page assignments only.'];
+            return $state + ['revision' => NativeResource::revision($state), 'scope' => 'Native front/posts-page assignments, posts per page and permalink structure.'];
         } catch (\Throwable $error) {
             return self::safeFailure($error, null, false);
         }
@@ -144,14 +164,24 @@ final class CoreSettings
                 throw new InvalidArgumentException('Native schema or ownership validation failed for setting: ' . $key . '.'); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
             }
         }
-        $prepared = NativeResource::prepare('POST', self::ROUTE, $fields);
+        if (array_key_exists('permalink_structure', $fields)) {
+            $structure = $fields['permalink_structure'];
+            if (!is_string($structure) || strlen($structure) > 200 || ($structure !== '' && (!preg_match('~^/(?:[a-zA-Z0-9_-]+/|%(?:year|monthnum|day|hour|minute|second|post_id|postname|category|author)%/)* (?:[a-zA-Z0-9_-]+|%(?:year|monthnum|day|hour|minute|second|post_id|postname|category|author)%)?/?$~xD', $structure) || !preg_match('/%(postname|post_id)%/', $structure)))) {
+                throw new InvalidArgumentException('Use an empty plain permalink or a bounded native post permalink structure containing postname or post_id.');
+            }
+        }
+        $restFields = array_diff_key($fields, ['permalink_structure' => true]);
+        $prepared = $restFields ? NativeResource::prepare('POST', self::ROUTE, $restFields) : null;
         foreach ($fields as $key => $value) {
-            $value = $prepared->get_param($key);
+            $value = $key === 'permalink_structure' ? $value : $prepared->get_param($key);
             if (is_string($value) && html_entity_decode(wp_kses_post($value), ENT_QUOTES | ENT_HTML5, 'UTF-8') !== html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8')) {
                 throw new InvalidArgumentException('Core setting strings require safe native text/HTML without executable content.');
             }
             if ($value !== null && in_array($key, ['page_on_front', 'page_for_posts'], true) && $value < 0) {
                 throw new InvalidArgumentException('Native page IDs must be nonnegative.');
+            }
+            if ($key === 'posts_per_page' && (!is_int($value) || $value < 1 || $value > 100)) {
+                throw new InvalidArgumentException('Posts per page must be an integer from 1 to 100.');
             }
             if (($before['document'][$key] ?? null) === null) {
                 $missing = new \stdClass();
@@ -179,6 +209,9 @@ final class CoreSettings
     {
         $next = array_replace($before['document'], $fields);
         $effects = ['changed_fields' => array_keys(array_filter($fields, static fn($value, $key): bool => ($before['document'][$key] ?? null) !== $value, ARRAY_FILTER_USE_BOTH)), 'native_hooks' => 'Native option/theme/cache hooks run. External caches and editor writers are not transactional.'];
+        if (array_key_exists('permalink_structure', $fields)) {
+            $effects['permalink_structure'] = ['rewrite_flush' => 'soft', 'warning' => 'Existing URLs may change; server configuration and redirects require separate verification.'];
+        }
         foreach (['page_on_front', 'page_for_posts'] as $key) {
             $id = (int) ($next[$key] ?? 0);
             $effects[$key] = ['id' => $id, 'active' => ($next['show_on_front'] ?? '') === 'page', 'status' => $id && current_user_can('read_post', $id) ? get_post_status($id) : null];

@@ -42,6 +42,7 @@ try {
     $denied = true;
 }
 conditionPairCheck($denied, 'Mismatched editor text cannot bypass a safe structured condition');
+register_post_meta('page', 'private_field', ['type' => 'string', 'single' => true, 'show_in_rest' => false]);
 $private = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => ['operator' => 'isTruthy', 'leftHand' => 'this.meta.private_field'], 'source_post_type' => 'page']);
 conditionPairCheck(is_wp_error($private), 'Condition-pair generation retains actual source metadata policy');
 $ambiguous = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => ['operator' => 'isTruthy', 'leftHand' => '"Club || this.meta.private_field"']]);
@@ -60,6 +61,7 @@ conditionPairCheck(is_wp_error($wrongText), 'Native condition text patches canno
 register_post_meta('post', 'pair_public_field', ['type' => 'string', 'single' => true, 'show_in_rest' => true]);
 $sourcePair = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'source_post_type' => 'post', 'condition' => ['operator' => 'isTruthy', 'leftHand' => 'this.meta.pair_public_field']]);
 conditionPairCheck(!is_wp_error($sourcePair), 'Pair inspection permits an actually registered public source field');
+register_post_meta('page', 'pair_public_field', ['type' => 'string', 'single' => true, 'show_in_rest' => false]);
 $wrongContext = $block;
 $wrongContext['attrs'] = $sourcePair;
 $crossContext = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'insert', 'block' => $wrongContext]]]);
