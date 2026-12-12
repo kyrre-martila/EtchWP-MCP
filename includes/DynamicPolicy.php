@@ -14,6 +14,11 @@ final class DynamicPolicy
         if (strlen($expression) > 1024 || !preg_match('/\A([a-zA-Z_]\w*)\.([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*?)((?:\.[a-zA-Z]+\([^()]*\)){0,8})\z/', $expression, $match)) {
             throw new InvalidArgumentException('Use a native public-data path with at most eight verified literal modifiers.');
         }
+        // Global native Etch authors can select raw fields without REST projection.
+        // Keep the restricted read/preview contract for other callers until those paths are separated.
+        if (current_user_can('unfiltered_html') && EtchGateway::permission(new \WP_REST_Request('PUT', '/etch-api/loops')) === null) {
+            return;
+        }
         $root = $match[1];
         $path = $match[2];
         preg_match_all('/\.([a-zA-Z]+)\(([^()]*)\)/', $match[3], $modifiers, PREG_SET_ORDER);

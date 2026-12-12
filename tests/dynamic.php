@@ -148,5 +148,8 @@ dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-use
 $userPreset['config']['args'] = ['include' => [1], 'number' => 1];
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]])), 'Native user query persists');
 $userBlocks = [dynamicBlock('etch/loop', ['loopId' => 'selected-users', 'itemId' => 'person'], [dynamicBlock('etch/text', ['content' => 'Selected user: {person.id}'])])];
+\EtchWpMcp\DynamicPolicy::expression('person.displayName');
+\EtchWpMcp\DynamicPolicy::expression('this.meta._bil_team_spond', 'club_team');
+\EtchWpMcp\DynamicPolicy::expression('this.meta.bil_team_coaches.unserializePHP()', 'club_team');
 $userHtml = do_blocks(serialize_blocks($userBlocks));
 dynamicCheck(str_contains($userHtml, 'Selected user: 1'), 'Native user query renders selected user ID');
