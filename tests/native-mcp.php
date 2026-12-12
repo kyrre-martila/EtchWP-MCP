@@ -234,7 +234,7 @@ foreach (['Bearer ' . $adminTokens['access_token'], 'Basic ' . base64_encode('fi
     }
     [$status, $coreSettings] = executeNative($authorization, $adminSession, 'etchwp-mcp/inspect-settings', ['scope' => 'wordpress']);
     $coreState = $coreSettings['result']['structuredContent']['data'] ?? [];
-    check($status === 200 && !deniedResult($coreSettings) && count($coreState['document'] ?? []) === 3 && isset($coreState['document']['show_on_front']) && !isset($coreState['document']['title']) && !isset($coreState['document']['email']), 'Curated native core settings inspect through OAuth and Application Passwords');
+    check($status === 200 && !deniedResult($coreSettings) && count($coreState['document'] ?? []) === 5 && !array_diff(array_keys($coreState['document']), ['show_on_front', 'page_on_front', 'page_for_posts', 'posts_per_page', 'permalink_structure']) && isset($coreState['document']['show_on_front']) && !isset($coreState['document']['title']) && !isset($coreState['document']['email']), 'Curated native core settings inspect through OAuth and Application Passwords');
     $frontFixture = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'HTTP core front fixture', 'post_author' => 1], true);
     check(is_int($frontFixture) && $frontFixture > 0, 'Create published HTTP front-page fixture');
     [$status, $coreWrite] = executeNative($authorization, $adminSession, 'etchwp-mcp/manage-settings', ['scope' => 'wordpress', 'action' => 'update', 'expected_revision' => $coreState['revision'], 'acknowledge_global_effect' => true, 'fields' => ['show_on_front' => 'page', 'page_on_front' => $frontFixture]]);
