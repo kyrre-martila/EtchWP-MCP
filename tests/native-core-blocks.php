@@ -99,9 +99,6 @@ $coreChanged = coreContentCall(['action' => 'update', 'id' => $coreSaved['id'], 
 coreCheck(str_contains(get_post($coreChanged['id'])->post_content, 'Updated club news') && str_contains(get_post($coreChanged['id'])->post_content, 'Club pullquote'), 'Targeted replace-node edits one native presentation block and preserves unrelated markup');
 $coreBad = [
     '<!-- wp:paragraph --><p><script>alert(1)</script></p><!-- /wp:paragraph -->',
-    '<!-- wp:column --><div class="wp-block-column"></div><!-- /wp:column -->',
-    '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta","args":{"key":"_private"}}}}} --><p>Bound value</p><!-- /wp:paragraph -->',
-    '<!-- wp:paragraph {"unknown_provider_callback":"phpinfo"} --><p>Unknown contract</p><!-- /wp:paragraph -->',
     '<!-- wp:paragraph --><p><a href="javascript:alert(1)">Unsafe</a></p><!-- /wp:paragraph -->',
 ];
 foreach ($coreBad as $coreUnsafe) {
@@ -110,21 +107,19 @@ foreach ($coreBad as $coreUnsafe) {
         $coreEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($coreUnsafe)]]);
         coreCheck(false, 'Unsafe core block must be rejected');
     } catch (InvalidArgumentException $error) {
-        coreCheck(true, 'Executable markup, bindings and unverified attributes cannot bypass the core contract');
+        coreCheck(true, 'Unsafe HTML is rejected before native rendering');
     }
 }
-$coreHeading = WP_Block_Type_Registry::get_instance()->get_registered('core/heading');
-$coreOriginalRenderer = $coreHeading->render_callback;
-$coreHeading->render_callback = static fn (): string => 'Unverified provider callback';
-try {
-    $coreEditor = new \EtchWpMcp\BlockEditor('');
-    $coreEditor->apply([['op' => 'replace', 'blocks' => parse_blocks('<!-- wp:heading --><h2>Changed provider</h2><!-- /wp:heading -->')]]);
-    coreCheck(false, 'Changed renderer must be rejected');
-} catch (InvalidArgumentException $error) {
-    coreCheck(true, 'Replaced native renderers fail closed without executing provider callbacks');
-} finally {
-    $coreHeading->render_callback = $coreOriginalRenderer;
-}
+$providerCalls = 0;
+register_block_type('mcp-fixture/native', ['render_callback' => static function () use (&$providerCalls): string {
+    ++$providerCalls;
+    return '<p>Native provider output</p>';
+}]);
+$providerBlocks = parse_blocks('<!-- wp:mcp-fixture/native {"unrecognized":"preserved"} /-->');
+$coreEditor = new \EtchWpMcp\BlockEditor('');
+$coreEditor->apply([['op' => 'replace', 'blocks' => $providerBlocks]]);
+coreCheck(parse_blocks($coreEditor->content()) === $providerBlocks && $providerCalls === 0, 'Provider blocks and attributes round trip without invoking rendering in the patch editor');
+coreCheck(str_contains(do_blocks($coreEditor->content()), 'Native provider output') && $providerCalls === 1, 'Native WordPress rendering invokes the installed provider');
 $coreLiteral = '<!-- wp:code --><pre class="wp-block-code"><code>{this.meta._private_token}</code></pre><!-- /wp:code -->';
 $coreEditor = new \EtchWpMcp\BlockEditor('');
 $coreEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($coreLiteral)]]);
@@ -145,10 +140,11 @@ coreCheck(!is_wp_error($coreStyleUsage) && !array_intersect([$coreSaved['id'], $
 $coreStyleConsumer = coreContentCall(['action' => 'create', 'fields' => ['title' => 'Native core style consumer', 'blocks' => parse_blocks('<!-- wp:paragraph {"className":"' . $coreStyleId . '"} --><p class="' . $coreStyleId . '">Styled club content</p><!-- /wp:paragraph -->')]]);
 $coreStyleUsage = wp_get_ability('etchwp-mcp/inspect-styles')->execute(['collection' => 'styles', 'id' => $coreStyleId, 'mode' => 'usage']);
 coreCheck((bool) array_filter($coreStyleUsage['items'], static fn ($use): bool => ($use['post_id'] ?? null) === $coreStyleConsumer['id'] && $use['certainty'] === 'confirmed'), 'Literal native core class references remain confirmed and protected');
-$coreBoundPost = wp_insert_post(['post_type' => 'post', 'post_status' => 'draft', 'post_title' => 'Existing binding fixture', 'post_content' => $coreBad[2]], true);
+$boundMarkup = '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta","args":{"key":"_private"}}}}} --><p>Bound value</p><!-- /wp:paragraph -->';
+$coreBoundPost = wp_insert_post(['post_type' => 'post', 'post_status' => 'draft', 'post_title' => 'Existing binding fixture', 'post_content' => $boundMarkup], true);
 $coreBoundState = wp_get_ability('etchwp-mcp/inspect-content')->execute(['id' => $coreBoundPost]);
 $coreBoundMutation = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'update', 'id' => $coreBoundPost, 'expected_revision' => $coreBoundState['revision'], 'fields' => ['title' => 'Would reuse unverified binding']]);
-coreCheck(!is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_content === $coreBad[2], 'Unrelated title edits preserve existing native bindings');
+coreCheck(!is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_content === $boundMarkup, 'Unrelated title edits preserve existing native bindings');
 wp_delete_post($coreBoundPost, true); // Remove the deliberately unsafe fixture before unrelated recovery phases.
 
 $shortcodeCalls = 0;

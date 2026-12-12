@@ -16,7 +16,7 @@ final class ContentAbilities
             'content',
             array_replace(NativeResource::common(), ['post_type' => ['type' => 'string', 'maxLength' => 20], 'statuses' => ['type' => 'array', 'maxItems' => 6, 'items' => ['type' => 'string', 'enum' => ['publish', 'draft', 'pending', 'private', 'future', 'trash']]], 'taxonomy' => ['type' => 'string', 'maxLength' => 32],
             'keys' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'uniqueItems' => true, 'items' => ['type' => 'string', 'pattern' => '^[a-zA-Z0-9_-]{1,64}$']], 'values' => ['type' => 'object'], 'operations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => ['type' => 'object']]]),
-            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types/native-meta/user-meta. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update; native-meta/clear-native-meta/restore-native-meta for registered non-REST single metadata. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
+            'Native WordPress posts/CPTs and terms; modes document/list/values/block-types/native-meta/user-meta. Manage create/update/trash/restore/values/clear_values (explicit keys)/terms (non-REST fields.terms map) and term create/update; native-meta/clear-native-meta/restore-native-meta for single metadata accessible through native WordPress key permissions. Pages use existing page abilities. Non-REST taxonomy terms use authenticated native WordPress APIs without enabling REST. Terms have no native trash: deletion is intentionally refused. Etch field values preserve native field assignments/types.',
             [self::class, 'inspect'],
             [self::class, 'manage'],
             [self::class, 'canAccess']
@@ -35,13 +35,28 @@ final class ContentAbilities
         $taxonomy = isset($input['taxonomy']);
         $name = $input['taxonomy'] ?? $input['post_type'] ?? 'post';
         $object = $taxonomy ? get_taxonomy($name) : get_post_type_object($name);
-        return $object && current_user_can($taxonomy ? $object->cap->edit_terms : $object->cap->edit_posts);
+        if (!$object) {
+            return false;
+        }
+        if ($taxonomy) {
+            if (($input['action'] ?? '') === 'create') {
+                return current_user_can($object->cap->manage_terms);
+            }
+            return isset($input['id']) ? current_user_can('edit_term', $input['id']) : current_user_can($object->cap->edit_terms);
+        }
+        if (($input['action'] ?? '') === 'create') {
+            return current_user_can($object->cap->create_posts);
+        }
+        if (isset($input['id'])) {
+            return get_post_type($input['id']) === $name && current_user_can('edit_post', $input['id']);
+        }
+        return current_user_can($object->cap->edit_posts);
     }
 
     public static function supportsType(string $name, bool $taxonomy = false): bool
     {
         $object = $taxonomy ? get_taxonomy($name) : get_post_type_object($name);
-        if (!$object || !$taxonomy && !$object->show_in_rest) {
+        if (!$object) {
             return false;
         }
         if ($taxonomy) {
@@ -55,7 +70,10 @@ final class ContentAbilities
         $name = $input['taxonomy'] ?? $input['post_type'] ?? 'post';
         $object = isset($input['taxonomy']) ? get_taxonomy($name) : get_post_type_object($name);
         if (!$object || !self::supportsType($name, isset($input['taxonomy']))) {
-            throw new InvalidArgumentException('Choose an existing REST-enabled content type/taxonomy. Native layout/navigation/media/internal records require their dedicated abilities. Inspect CMS mode registered first.');
+            throw new InvalidArgumentException('Choose an existing registered content type/taxonomy. Native layout/navigation/media/internal records require their dedicated abilities. Inspect CMS mode registered first.');
+        }
+        if (!isset($input['taxonomy']) && !$object->show_in_rest) {
+            return '/native-posts/' . $name;
         }
         $route = '/' . ($object->rest_namespace ?: 'wp/v2') . '/' . ($object->rest_base ?: $name);
         $controller = $object->get_rest_controller();
@@ -74,7 +92,18 @@ final class ContentAbilities
 
     private static function document(array $input): array
     {
-        return (array) NativeResource::request('GET', self::route($input) . '/' . ($input['id'] ?? 0), ['context' => 'edit']);
+        $route = self::route($input);
+        if (!str_starts_with($route, '/native-posts/')) {
+            return (array) NativeResource::request('GET', $route . '/' . ($input['id'] ?? 0), ['context' => 'edit']);
+        }
+        $post = get_post((int) ($input['id'] ?? 0));
+        if (empty($input['id']) || !$post || $post->post_type !== ($input['post_type'] ?? 'post') || !current_user_can('edit_post', $post->ID)) {
+            throw new InvalidArgumentException('WordPress denied edit-context access to the post.');
+        }
+        return ['id' => $post->ID, 'type' => $post->post_type, 'status' => $post->post_status, 'slug' => $post->post_name,
+            'title' => ['raw' => $post->post_title], 'content' => ['raw' => $post->post_content], 'excerpt' => ['raw' => $post->post_excerpt],
+            'date' => ($date = get_post_datetime($post, 'date')) ? $date->format('Y-m-d\TH:i:s') : null, 'parent' => $post->post_parent,
+            'menu_order' => $post->menu_order, 'featured_media' => get_post_thumbnail_id($post) ?: 0];
     }
 
     private static function state(array $input): array
@@ -119,21 +148,36 @@ final class ContentAbilities
             if (in_array($input['mode'] ?? '', ['revision', 'revisions'], true)) {
                 throw new InvalidArgumentException('Use the native WordPress editor for historical revisions.');
             }
+            if (in_array($input['mode'] ?? '', ['native-meta', 'user-meta'], true)) {
+                return self::nativeMetaState($input);
+            }
             if (isset($input['taxonomy']) && ($taxonomy = get_taxonomy($input['taxonomy'])) && !$taxonomy->show_in_rest) {
                 return NativeTerms::inspect($input);
-            }
-            if (($input['mode'] ?? '') === 'user-meta' && !isset($input['taxonomy'])) {
-                return self::nativeMetaState($input);
             }
             $route = self::route($input);
             if (($input['mode'] ?? '') === 'block-types') {
                 return CoreBlocks::catalogue();
             }
             if (!isset($input['id'])) {
+                if (str_starts_with($route, '/native-posts/')) {
+                    $type = get_post_type_object($input['post_type']);
+                    $page = $input['page'] ?? 1;
+                    $args = ['post_type' => $type->name, 'post_status' => $input['statuses'] ?? ['publish'],
+                        's' => $input['search'] ?? '', 'posts_per_page' => 20, 'paged' => $page, 'orderby' => 'ID', 'fields' => 'ids'];
+                    if (!current_user_can($type->cap->edit_others_posts)) {
+                        $args['author'] = get_current_user_id();
+                    }
+                    $query = new \WP_Query($args);
+                    $items = [];
+                    foreach ($query->posts as $id) {
+                        if (get_post_type($id) === $type->name && current_user_can('edit_post', $id)) {
+                            $post = get_post($id);
+                            $items[] = ['id' => $id, 'type' => $post->post_type, 'status' => $post->post_status, 'title' => ['raw' => $post->post_title], 'slug' => $post->post_name];
+                        }
+                    }
+                    return ['items' => $items, 'page' => $page, 'per_page' => 20, 'has_more' => $page < $query->max_num_pages];
+                }
                 return NativeResource::collection($route, $input, isset($input['taxonomy']) ? [] : ['status' => $input['statuses'] ?? ['publish']]);
-            }
-            if (($input['mode'] ?? '') === 'native-meta' && !isset($input['taxonomy'])) {
-                return self::nativeMetaState($input);
             }
             $state = self::state($input);
             if (isset($input['expected_revision'])) {
@@ -153,19 +197,33 @@ final class ContentAbilities
     private static function nativeMetaState(array $input): array
     {
         $id = (int) ($input['id'] ?? 0);
-        $kind = ($input['mode'] ?? '') === 'user-meta' ? 'user' : 'post';
-        $type = $kind === 'user' ? '' : ($input['post_type'] ?? 'post');
-        if (!$id || ($kind === 'user' ? !get_userdata($id) : get_post_type($id) !== $type) || !current_user_can('edit_' . $kind, $id)) {
+        $kind = isset($input['taxonomy']) ? 'term' : (($input['mode'] ?? '') === 'user-meta' ? 'user' : 'post');
+        $type = $input['taxonomy'] ?? ($kind === 'user' ? '' : ($input['post_type'] ?? 'post'));
+        $valid = $id && match ($kind) {
+            'term' => get_term($id, $type) instanceof \WP_Term && self::supportsType($type, true),
+            'user' => (bool) get_userdata($id),
+            'post' => get_post_type($id) === $type && self::supportsType($type),
+        };
+        if (!$valid || !current_user_can('edit_' . $kind, $id)) {
             throw new InvalidArgumentException('Native content object permission denied.');
         }
-        if ($kind === 'post' && !self::supportsType($type)) {
-            throw new InvalidArgumentException('Use a supported content type.');
-        }
+        $hasRestMeta = match ($kind) {
+            'post' => get_post_type_object($type)->show_in_rest,
+            'term' => get_taxonomy($type)->show_in_rest,
+            'user' => true,
+        };
         wp_cache_delete($id, $kind . '_meta');
         $definitions = array_replace(get_registered_meta_keys($kind), get_registered_meta_keys($kind, $type));
+        $keys = $input['keys'] ?? [];
+        if ($kind !== 'user' && $keys) {
+            foreach ($keys as $key) {
+                $definitions[$key] ??= ['type' => 'string', 'single' => true, 'description' => ''];
+            }
+            $definitions = array_intersect_key($definitions, array_flip($keys));
+        }
         $items = [];
         foreach ($definitions as $key => $definition) {
-            if (!current_user_can('edit_' . $kind . '_meta', $id, $key) || !empty($definition['show_in_rest'])) {
+            if (!current_user_can('edit_' . $kind . '_meta', $id, $key) || !empty($definition['show_in_rest']) && $hasRestMeta) {
                 continue;
             }
             // Native edit_post_meta capability is the authorization boundary.
@@ -282,10 +340,14 @@ final class ContentAbilities
     private static function values(int $id): mixed
     {
         // This optional Etch feature does not disable core content CRUD.
-        if (!current_user_can('edit_posts') || Dependencies::issues() || !class_exists(\Etch\CustomFields\CustomFieldService::class)) {
+        if (Dependencies::issues() || !class_exists(\Etch\CustomFields\CustomFieldService::class)) {
             return null;
         }
-        return NativeResource::request('GET', '/etch-api/cms/post/' . $id . '/field-values');
+        $route = '/etch-api/cms/post/' . $id . '/field-values';
+        if (EtchGateway::permission(new \WP_REST_Request('GET', $route))) {
+            return null;
+        }
+        return NativeResource::request('GET', $route);
     }
 
     public static function manage(mixed $input): array|WP_Error
@@ -300,12 +362,12 @@ final class ContentAbilities
             if (($input['mode'] ?? '') === 'user-meta' && (isset($input['taxonomy']) || !in_array($input['action'] ?? '', ['native-meta', 'clear-native-meta', 'restore-native-meta'], true))) {
                 throw new InvalidArgumentException('User metadata mode supports only native metadata actions.');
             }
+            $action = $input['action'] ?? '';
+            if (in_array($action, ['native-meta', 'clear-native-meta', 'restore-native-meta'], true)) {
+                return self::manageNativeMeta($input);
+            }
             if (isset($input['taxonomy']) && ($taxonomy = get_taxonomy($input['taxonomy'])) && !$taxonomy->show_in_rest) {
                 return NativeTerms::manage($input);
-            }
-            $action = $input['action'] ?? '';
-            if (in_array($action, ['native-meta', 'clear-native-meta', 'restore-native-meta'], true) && !isset($input['taxonomy'])) {
-                return self::manageNativeMeta($input);
             }
             $term = isset($input['taxonomy']);
             if (!$term && ($input['post_type'] ?? 'post') === 'page' && $action !== 'terms') {
@@ -346,8 +408,8 @@ final class ContentAbilities
                     throw new InvalidArgumentException('Unsupported content fields. Author content with native blocks or operations.');
                 }
                 foreach (['title', 'excerpt', 'name', 'slug', 'description'] as $key) {
-                    if (isset($fields[$key]) && (!is_string($fields[$key]) || sanitize_text_field($fields[$key]) !== $fields[$key])) {
-                        throw new InvalidArgumentException('Content metadata uses plain text.');
+                    if (isset($fields[$key]) && !is_string($fields[$key])) {
+                        throw new InvalidArgumentException('Content text fields require strings.');
                     }
                 }
             }
@@ -418,7 +480,12 @@ final class ContentAbilities
                 $input['values'] = self::validateValues((int) $input['id'], $before['values'], $input['values']);
                 NativeResource::prepare('PUT', '/etch-api/cms/post/' . $input['id'] . '/field-values', ['values' => $input['values']]);
             }
-            NativeResource::prepare($method, $target, $fields);
+            $direct = str_starts_with($route, '/native-posts/') && $action !== 'values';
+            if ($direct) {
+                $postData = self::nativePostData($input, $before, $fields);
+            } else {
+                NativeResource::prepare($method, $target, $fields);
+            }
             if (!empty($input['dry_run'])) {
                 return ['dry_run' => true, 'changed' => false, 'revision' => $before === null ? null : NativeResource::revision($before)];
             }
@@ -428,7 +495,32 @@ final class ContentAbilities
                 NativeResource::expect(self::state($input), $input);
             }
             $dispatched = true;
-            $result = NativeResource::request($method, $target, $fields);
+            if ($direct) {
+                $postData = self::nativePostData($input, $before, $fields);
+                MutationGuard::check();
+                if ($action === 'trash' || ($action === 'restore' && $before['document']['status'] === 'trash')) {
+                    $saved = $action === 'trash' ? wp_trash_post($input['id']) : wp_untrash_post($input['id']);
+                    $saved = $saved instanceof \WP_Post ? $saved->ID : $saved;
+                    if ($action === 'restore') {
+                        $fields['status'] = get_post_status($input['id']);
+                    }
+                } else {
+                    $saved = wp_insert_post(wp_slash($postData), true);
+                }
+                if (!$saved || is_wp_error($saved)) {
+                    throw new InvalidArgumentException('WordPress rejected the post save.');
+                }
+                $result = ['id' => (int) $saved];
+                if (array_key_exists('featured_media', $fields)) {
+                    if ($fields['featured_media']) {
+                        set_post_thumbnail($saved, $fields['featured_media']);
+                    } else {
+                        delete_post_thumbnail($saved);
+                    }
+                }
+            } else {
+                $result = NativeResource::request($method, $target, $fields);
+            }
             $id = $action === 'values' ? $input['id'] : ($result['id'] ?? $input['id'] ?? 0);
             if (isset($input['snapshot_id']) && !empty($input['values']) && !$term) {
                 NativeResource::request('PUT', '/etch-api/cms/post/' . $id . '/field-values', ['values' => $input['values']]);
@@ -467,6 +559,47 @@ final class ContentAbilities
         }
     }
 
+    private static function nativePostData(array $input, ?array $before, array $fields): array
+    {
+        $type = get_post_type_object($input['post_type']);
+        $id = $before['document']['id'] ?? 0;
+        $action = $input['action'];
+        if (!$type || ($id ? get_post_type($id) !== $type->name || !current_user_can('edit_post', $id) : !current_user_can($type->cap->create_posts))) {
+            throw new InvalidArgumentException('WordPress denied this post operation.');
+        }
+        if (($action === 'trash' || ($action === 'restore' && $before['document']['status'] === 'trash')) && !current_user_can('delete_post', $id)) {
+            throw new InvalidArgumentException('WordPress denied trash or untrash.');
+        }
+        if ($action === 'trash') {
+            return [];
+        }
+        $fieldMap = ['title' => 'post_title', 'content' => 'post_content', 'excerpt' => 'post_excerpt', 'slug' => 'post_name',
+            'status' => 'post_status', 'date' => 'post_date', 'parent' => 'post_parent', 'menu_order' => 'menu_order'];
+        if (array_diff_key($fields, $fieldMap, ['featured_media' => true])) {
+            throw new InvalidArgumentException('Use the native metadata and taxonomy actions for this post type.');
+        }
+        $data = ['ID' => $id, 'post_type' => $type->name];
+        foreach ($fieldMap as $field => $key) {
+            if (array_key_exists($field, $fields)) {
+                $data[$key] = $fields[$field];
+            }
+        }
+        $status = $data['post_status'] ?? 'draft';
+        if (in_array($status, ['publish', 'private', 'future'], true) && !current_user_can($type->cap->publish_posts)) {
+            throw new InvalidArgumentException('WordPress denied publication.');
+        }
+        if ($status === 'trash' && ($before['document']['status'] ?? '') !== 'trash') {
+            throw new InvalidArgumentException('Use the native trash action.');
+        }
+        if (
+            isset($data['post_parent']) && (!is_int($data['post_parent']) || $data['post_parent'] < 0 ||
+            $data['post_parent'] && (get_post_type($data['post_parent']) !== $type->name || !current_user_can('edit_post', $data['post_parent']) || $id === $data['post_parent'] || in_array($id, get_post_ancestors($data['post_parent']), true)))
+        ) {
+            throw new InvalidArgumentException('WordPress parent must be an editable post of the same type outside the post’s descendants.');
+        }
+        return $data;
+    }
+
     private static function assignTerms(array $input, string $route, array $before): array|WP_Error
     {
         $snapshot = null;
@@ -487,13 +620,13 @@ final class ContentAbilities
                 $terms = $backup['terms'] ?? [];
             }
             if (!is_array($terms) || !$terms || count($terms) > 20 || strlen(wp_json_encode($terms)) > 65536) {
-                throw new InvalidArgumentException('Select one to 20 non-REST taxonomy term lists.');
+                throw new InvalidArgumentException('Select one to 20 taxonomy term lists.');
             }
             $previous = [];
             foreach ($terms as $name => $ids) {
                 $taxonomy = get_taxonomy($name);
-                if (!$taxonomy || $taxonomy->show_in_rest || !self::supportsType($name, true) || !in_array($postType, $taxonomy->object_type, true) || !current_user_can($taxonomy->cap->assign_terms)) {
-                    throw new InvalidArgumentException('Use an assigned non-REST taxonomy with native assign_terms permission. REST taxonomies retain their existing native REST assignment path.');
+                if (!$taxonomy || !self::supportsType($name, true) || !in_array($postType, $taxonomy->object_type, true) || !current_user_can($taxonomy->cap->assign_terms)) {
+                    throw new InvalidArgumentException('Use an attached taxonomy with native assign_terms permission.');
                 }
                 if (!is_array($ids) || !array_is_list($ids) || count($ids) > 200) {
                     throw new InvalidArgumentException('Use at most 200 explicit existing term IDs per taxonomy.');
@@ -518,7 +651,7 @@ final class ContentAbilities
             foreach ($terms as $name => $ids) {
                 $taxonomy = get_taxonomy($name);
                 $current = wp_get_object_terms($id, $name, ['fields' => 'ids', 'orderby' => 'term_id']);
-                if ($current !== $previous[$name] || !current_user_can('edit_post', $id) || !$taxonomy || $taxonomy->show_in_rest || !in_array($postType, $taxonomy->object_type, true) || !current_user_can($taxonomy->cap->assign_terms)) {
+                if ($current !== $previous[$name] || !current_user_can('edit_post', $id) || !$taxonomy || !in_array($postType, $taxonomy->object_type, true) || !current_user_can($taxonomy->cap->assign_terms)) {
                     throw new InvalidArgumentException('Native term references or permissions changed before assignment.');
                 }
                 MutationGuard::check();

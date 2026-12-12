@@ -40,3 +40,16 @@ settingsCheck(!is_wp_error($styleUsage) && str_contains(wp_json_encode($styleUsa
 $styleState = $styleRead->execute(['collection' => 'styles']);
 $styleDelete = $styleWrite->execute(['collection' => 'styles', 'expected_revision' => $styleState['revision'], 'operations' => [['op' => 'delete', 'id' => 'raw-html-reference-guard', 'acknowledge_global_effect' => true, 'acknowledge_uncertain_references' => true]]]);
 settingsCheck(is_wp_error($styleDelete), 'Acknowledgement cannot delete confirmed raw HTML style references');
+
+$svgAuthor = wp_insert_user(['user_login' => 'svg-author-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password(), 'role' => 'author']);
+wp_set_current_user($svgAuthor);
+$svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="native-gradient"><stop offset="0" stop-color="red"/></linearGradient></defs><circle cx="5" cy="5" r="4" fill="url(#native-gradient)" onload="alert(1)"/></svg>';
+$svgBlock = $block('etch/svg', ['tag' => 'svg', 'attributes' => ['src' => 'data:image/svg+xml;base64,' . base64_encode($svg), 'aria-hidden' => 'true']]);
+$svgSaved = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'create', 'fields' => ['title' => 'Native author SVG', 'blocks' => [$svgBlock]]]);
+settingsCheck(!current_user_can('unfiltered_html') && !is_wp_error($svgSaved), 'Filtered authors can store an inline SVG through the native post editor');
+$svgOutput = do_blocks(get_post($svgSaved['id'])->post_content);
+settingsCheck(str_contains($svgOutput, 'linearGradient') && !str_contains($svgOutput, 'onload'), 'Etch preserves native gradient markup and removes SVG event handlers');
+$svgBlock['attrs']['attributes']['title'] = '$1';
+$unsafeWrapper = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'create', 'fields' => ['title' => 'Unsafe SVG wrapper', 'blocks' => [$svgBlock]]]);
+settingsCheck(is_wp_error($unsafeWrapper), 'SVG wrapper values cannot escape the native replacement string');
+wp_set_current_user(1);

@@ -108,8 +108,8 @@ final class BlockEditor
                     unset($node);
                 } elseif ($kind === 'update') {
                     $patch = $op['patch'] ?? null;
-                    if (!is_array($patch) || array_diff(array_keys($patch), ['content', 'tag', 'attributes', 'styles', 'ref', 'name', 'target', 'loopId', 'loopParams', 'itemId', 'indexId', 'condition', 'conditionString', 'script'])) {
-                        throw new InvalidArgumentException('patch supports content, tag, attributes and styles.');
+                    if (!is_array($patch) || ($patch && array_is_list($patch))) {
+                        throw new InvalidArgumentException('Patch must be a native block attribute object.');
                     }
                     $attrs = $block['attrs'];
                     foreach ($patch as $key => $value) {
@@ -272,10 +272,8 @@ final class BlockEditor
         $path = $this->resolve($op['parent'] ?? [], true);
         if ($path) {
             $parent =& $this->at($path);
-            $nativePaginationChild = ($parent['blockName'] === 'core/query' && $block['blockName'] === 'core/query-pagination' && ($parent['attrs']['query']['inherit'] ?? false) === true)
-                || ($parent['blockName'] === 'core/query-pagination' && in_array($block['blockName'], ['core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next'], true));
-            if (!$nativePaginationChild && (!in_array($parent['blockName'], ['etch/element', 'etch/dynamic-element', 'etch/component', 'etch/slot-content', 'etch/loop', 'etch/condition'], true) || in_array($parent['attrs']['tag'] ?? 'div', self::VOID_TAGS, true))) {
-                throw new InvalidArgumentException('Insert children into non-void Etch elements or supported native pagination containers only.');
+            if (in_array($parent['attrs']['tag'] ?? '', self::VOID_TAGS, true)) {
+                throw new InvalidArgumentException('Void HTML elements cannot serialize children.');
             }
             $blocks =& $parent['innerBlocks'];
         } else {
@@ -313,37 +311,16 @@ final class BlockEditor
         if ($depth > 32 || array_diff(array_keys($block), ['blockName', 'attrs', 'innerBlocks', 'innerHTML', 'innerContent'])) {
             throw new InvalidArgumentException('Invalid parsed block shape or nesting depth.');
         }
-        if (CoreBlocks::supports($block['blockName'] ?? '')) {
-            if (!isset($block['attrs'], $block['innerBlocks'], $block['innerHTML'], $block['innerContent']) || !is_array($block['attrs']) || !is_array($block['innerBlocks']) || !array_is_list($block['innerBlocks']) || !is_array($block['innerContent']) || !array_is_list($block['innerContent'])) {
-                throw new InvalidArgumentException('Core blocks require the complete native parsed representation.');
-            }
-            CoreBlocks::markup($block);
-            if ($block['blockName'] !== 'core/shortcode') {
-                self::validateText(wp_kses_post(str_replace(['{', '}'], ['&#123;', '&#125;'], $block['innerHTML'])));
-            }
-            foreach ($block['innerBlocks'] as $child) {
-                self::validateNew($child, $depth + 1);
-            }
-            return;
-        }
         if (
-            !isset($block['blockName'], $block['attrs'], $block['innerBlocks'], $block['innerHTML'], $block['innerContent']) ||
-            !is_array($block['attrs']) || !is_array($block['innerBlocks']) || !array_is_list($block['innerBlocks']) ||
-            !is_array($block['innerContent']) || !array_is_list($block['innerContent']) || $block['innerHTML'] !== ''
+            !is_string($block['blockName'] ?? null) || !preg_match('~^[a-z0-9-]+/[a-z0-9-]+$~D', $block['blockName']) ||
+            !is_array($block['attrs'] ?? null) || !is_array($block['innerBlocks'] ?? null) || !array_is_list($block['innerBlocks']) ||
+            !is_string($block['innerHTML'] ?? null) || !is_array($block['innerContent'] ?? null) || !array_is_list($block['innerContent'])
         ) {
-            throw new InvalidArgumentException('New native blocks require attrs, innerBlocks, empty innerHTML and child placeholders in innerContent.');
+            throw new InvalidArgumentException('Supply a complete native parsed block.');
         }
-        if (array_filter($block['innerContent'], static fn($v): bool => $v !== null) || count($block['innerContent']) !== count($block['innerBlocks'])) {
-            throw new InvalidArgumentException('New innerContent must contain exactly one null per child.');
-        }
+        CoreBlocks::markup($block);
         self::validateAttrs($block['blockName'], $block['attrs']);
-        if ($block['innerBlocks'] && (!in_array($block['blockName'], ['etch/element', 'etch/dynamic-element', 'etch/component', 'etch/slot-content', 'etch/loop', 'etch/condition'], true) || in_array($block['attrs']['tag'] ?? 'div', ['img', 'br', 'hr'], true))) {
-            throw new InvalidArgumentException('This native block cannot contain children.');
-        }
         foreach ($block['innerBlocks'] as $child) {
-            if (!is_array($child)) {
-                throw new InvalidArgumentException('Invalid child block.');
-            }
             self::validateNew($child, $depth + 1);
         }
     }
@@ -363,10 +340,6 @@ final class BlockEditor
             }
             return;
         }
-        if (CoreBlocks::supports($block['blockName'])) {
-            CoreBlocks::attributes($block['blockName'], $attrs);
-            return;
-        }
         if (NativeBlocks::special($block['blockName'])) {
             NativeBlocks::attributes($block['blockName'], $attrs);
             return;
@@ -377,6 +350,10 @@ final class BlockEditor
                 $changed[$key] = $value;
             }
         }
+        if (!in_array($block['blockName'], ['etch/element', 'etch/dynamic-element', 'etch/text'], true)) {
+            self::validateAttrs($block['blockName'] ?? '', $changed, true);
+            return;
+        }
         $html = (array) ($attrs['attributes'] ?? []);
         $oldHtml = (array) ($original['attributes'] ?? []);
         if (isset($changed['attributes'])) {
@@ -386,12 +363,12 @@ final class BlockEditor
             }
             foreach ($html as $key => $value) {
                 if (!array_key_exists($key, $oldHtml) || $value !== $oldHtml[$key]) {
-                    self::validateAttributes([$key => $value], $attrs['tag'] ?? 'div');
+                    self::validateAttributes([$key => $value], self::attributeTag($block['blockName'], $attrs, $attrs['tag'] ?? 'div'));
                 }
             }
         }
         if ($block['blockName'] === 'etch/text' && isset($changed['content'])) {
-            self::validateText($changed['content'], $original['content'] ?? '');
+            self::validateText($changed['content']);
             unset($changed['content']);
         }
         self::validateAttrs($block['blockName'], $changed, true);
@@ -441,11 +418,8 @@ final class BlockEditor
                 }
             }
         };
-        $visit = function (array $nodes, array $ancestors, ?string $blockParent = null) use (&$visit, &$visitMarkup, &$violations): void {
+        $visit = function (array $nodes, array $ancestors) use (&$visit, &$visitMarkup, &$violations): void {
             foreach ($nodes as $node) {
-                if (CoreBlocks::supports($node['blockName']) && ($parents = CoreBlocks::parents($node['blockName'])) && !in_array($blockParent, $parents, true)) {
-                    $violations[wp_json_encode(['core-parent', $node['_handle'], $blockParent, $node['blockName']])] = true;
-                }
                 $tag = in_array($node['blockName'], ['etch/element', 'etch/dynamic-element'], true) ? ($node['attrs']['tag'] ?? 'div') : null;
                 $html = (array) ($node['attrs']['attributes'] ?? []);
                 $id = (string) $node['_handle'];
@@ -483,7 +457,7 @@ final class BlockEditor
                 $childIndex = 0;
                 foreach ($node['innerContent'] ?? [] as $slot => $chunk) {
                     if ($chunk === null) {
-                        $visit([$node['innerBlocks'][$childIndex++]], $context, $node['blockName']);
+                        $visit([$node['innerBlocks'][$childIndex++]], $context);
                     } elseif (is_string($chunk)) {
                         $visitMarkup($chunk, $context, $id . ':slot:' . $slot, $id);
                     }
@@ -507,37 +481,10 @@ final class BlockEditor
 
     private const VOID_TAGS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
 
-    private static function validateText(mixed $content, string $original = ''): void
+    private static function validateText(mixed $content): void
     {
         if (!is_string($content) || wp_kses_post($content) !== $content) {
             throw new InvalidArgumentException('Text must contain WordPress-safe rich HTML.');
-        }
-        // Rich text must not provide a second path around native URL/media rules.
-        // Retain original inline URLs verbatim; validate only newly introduced contexts.
-        $urls = static function (string $html): array {
-            $values = [];
-            $processor = new \WP_HTML_Tag_Processor($html);
-            while ($processor->next_tag()) {
-                foreach (['href', 'src', 'srcset'] as $key) {
-                    $value = $processor->get_attribute($key);
-                    if ($value !== null) {
-                        $values[] = [strtolower($processor->get_tag()), $key, $value];
-                    }
-                }
-            }
-            return $values;
-        };
-        $oldUrls = array_count_values(array_map('wp_json_encode', $urls($original)));
-        foreach ($urls($content) as [$tag, $key, $value]) {
-            $signature = wp_json_encode([$tag, $key, $value]);
-            if (($oldUrls[$signature] ?? 0) > 0) {
-                --$oldUrls[$signature];
-                continue;
-            }
-            if ($key === 'srcset') {
-                throw new InvalidArgumentException('New rich text srcset is outside the verified media authoring subset.');
-            }
-            self::validateAttributes([$key => $value], $tag);
         }
     }
 
@@ -551,16 +498,11 @@ final class BlockEditor
             NativeBlocks::attributes($name, $attrs);
             return;
         }
-        $keys = match ($name) {
-            'etch/element', 'etch/dynamic-element' => ['tag', 'attributes', 'styles', 'script'],
-            'etch/text' => ['content'],
-            default => throw new InvalidArgumentException('Authoring supports etch/element and etch/text; other blocks are preserved.'),
-        };
-        if (array_diff(array_keys($attrs), $keys)) {
-            throw new InvalidArgumentException('Unsupported authored block attribute.');
-        }
         if (array_key_exists('script', $attrs)) {
             ScriptPolicy::validate($attrs['script']);
+        }
+        if (!in_array($name, ['etch/element', 'etch/dynamic-element', 'etch/text'], true)) {
+            return;
         }
         if ($name === 'etch/text') {
             if (!$patch || array_key_exists('content', $attrs)) {
@@ -569,39 +511,52 @@ final class BlockEditor
             return;
         }
         $tag = array_key_exists('tag', $attrs) ? $attrs['tag'] : 'div';
-        if (!is_string($tag) || !in_array($tag, ['div', 'section', 'main', 'article', 'aside', 'header', 'footer', 'nav', 'p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'img', 'iframe', 'ul', 'ol', 'li', 'figure', 'figcaption', 'strong', 'em', 'br', 'hr'], true)) {
-            throw new InvalidArgumentException('Unsupported HTML tag.');
+        if (!is_string($tag) || !preg_match('/^[a-z][a-z0-9-]*$/iD', $tag)) {
+            throw new InvalidArgumentException('Invalid HTML tag name.');
         }
-        if ($tag === 'iframe' && !current_user_can('unfiltered_html')) {
-            throw new InvalidArgumentException('Iframe authoring requires unfiltered_html.');
+        if (!isset(wp_kses_allowed_html('post')[strtolower($tag)]) && (strtolower($tag) !== 'iframe' || !current_user_can('unfiltered_html'))) {
+            throw new InvalidArgumentException('Tag is outside the WordPress post HTML context.');
         }
         if (array_key_exists('attributes', $attrs)) {
-            self::validateAttributes($attrs['attributes'], $tag, $patch);
+            $tag = self::attributeTag($name, $attrs, $tag);
+            self::validateAttributes($attrs['attributes'], $tag);
         }
         if (array_key_exists('styles', $attrs)) {
             if (!is_array($attrs['styles']) || !array_is_list($attrs['styles']) || count($attrs['styles']) > 100) {
                 throw new InvalidArgumentException('styles must be a list of existing Etch style IDs.');
             }
-            $styles = EtchGateway::allStyleIds();
-            if (is_wp_error($styles)) {
-                throw new InvalidArgumentException($styles->get_error_message()); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception is internal validation data, not HTML output; escape at the rendering boundary.
-            }
-            foreach ($attrs['styles'] as $id) {
-                if (!is_string($id) || !in_array($id, $styles, true)) {
-                    throw new InvalidArgumentException('Unknown Etch style reference.');
-                }
+            if (array_filter($attrs['styles'], static fn ($id): bool => !is_string($id))) {
+                throw new InvalidArgumentException('Style references must be strings.');
             }
         }
+    }
+
+    private static function attributeTag(string $name, array $attrs, string $tag): string
+    {
+        if ($name !== 'etch/dynamic-element' || !isset($attrs['attributes']['tag'])) {
+            return $tag;
+        }
+        $override = $attrs['attributes']['tag'];
+        if (is_string($override) && strpbrk($override, '{[') !== false) {
+            // Etch blocks two dynamically resolved tags, but a dynamic tag can still activate other raw HTML sinks.
+            ScriptPolicy::requirePermission();
+            return $tag;
+        }
+        if (!is_string($override) || !isset(wp_kses_allowed_html('post')[strtolower(trim($override))])) {
+            throw new InvalidArgumentException('Dynamic element tag override must be a WordPress post HTML tag.');
+        }
+        return strtolower(trim($override));
     }
 
     /** Author only bounded, static native SVG sources; never fetch arbitrary URLs. */
     private static function validateSvg(array $attrs): void
     {
-        if (!current_user_can('unfiltered_html') || array_diff(array_keys($attrs), ['tag', 'attributes', 'styles', 'script']) || ($attrs['tag'] ?? 'svg') !== 'svg' || !is_array($attrs['attributes'] ?? null)) {
-            throw new InvalidArgumentException('SVG authoring requires unfiltered_html and native SVG attributes.');
+        if (($attrs['tag'] ?? 'svg') !== 'svg' || !is_array($attrs['attributes'] ?? null)) {
+            throw new InvalidArgumentException('SVG requires native SVG attributes.');
         }
         $html = $attrs['attributes'];
         $src = $html['src'] ?? null;
+        $src = is_int($src) ? (string) $src : $src;
         if (!is_string($src) || strlen($src) > 90000) {
             throw new InvalidArgumentException('SVG requires a bounded static source.');
         }
@@ -609,28 +564,18 @@ final class BlockEditor
         if (str_starts_with($src, $prefix)) {
             $encoded = substr($src, strlen($prefix));
             $svg = base64_decode($encoded, true);
-            if ($svg === false || base64_encode($svg) !== $encoded || strlen($svg) > 65536 || preg_match('/<!|<\\?|[{}]|\\x00/', $svg) || !class_exists(\Etch\Svg::class) || !class_exists(\DOMDocument::class)) {
+            if ($svg === false || strlen($svg) > 65536 || preg_match('/<!DOCTYPE|<!ENTITY|\x00/i', $svg) || !class_exists(\Etch\Svg::class) || !class_exists(\DOMDocument::class)) {
                 throw new InvalidArgumentException('Invalid or unsupported inline SVG.');
             }
             $doc = new \DOMDocument();
             if (!$doc->loadXML($svg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $doc->documentElement->localName !== 'svg' || $doc->documentElement->namespaceURI !== 'http://www.w3.org/2000/svg') {
                 throw new InvalidArgumentException('SVG requires a valid SVG XML root.');
             }
-            foreach ($doc->getElementsByTagName('*') as $node) {
-                if ($node->namespaceURI !== 'http://www.w3.org/2000/svg' || !in_array($node->localName, ['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'title', 'desc'], true)) {
-                    throw new InvalidArgumentException('Unsupported SVG element.');
-                }
-                foreach ($node->attributes as $attribute) {
-                    if ($attribute->namespaceURI !== null || !in_array($attribute->name, ['viewBox', 'width', 'height', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'fill-rule', 'clip-rule', 'opacity', 'fill-opacity', 'stroke-opacity', 'transform', 'preserveAspectRatio'], true) || preg_match('/url\\s*\\(|[\\\\\\[\\]{}]/i', $attribute->value)) {
-                        throw new InvalidArgumentException('Unsupported SVG attribute.');
-                    }
-                }
-            }
             $safe = \Etch\Svg::sanitize_svg_uploads($svg);
             if (!is_string($safe) || !str_contains($safe, '<svg')) {
                 throw new InvalidArgumentException('Native SVG sanitization failed.');
             }
-        } elseif (!ctype_digit($src) || (string) (int) $src !== $src || get_post_mime_type((int) $src) !== 'image/svg+xml' || !current_user_can('read_post', (int) $src) || !current_user_can('edit_post', (int) $src)) {
+        } elseif (!ctype_digit($src) || (string) (int) $src !== $src || get_post_mime_type((int) $src) !== 'image/svg+xml' || !current_user_can('read_post', (int) $src)) {
             throw new InvalidArgumentException('SVG sources must be inline data or authorized SVG attachments.');
         } else {
             $url = wp_get_attachment_url((int) $src);
@@ -642,14 +587,11 @@ final class BlockEditor
                 throw new InvalidArgumentException('SVG attachment must be a local uploads file.');
             }
         }
-        unset($html['src']);
-        if (isset($html['stripColors']) && !in_array($html['stripColors'], ['true', 'false'], true)) {
-            throw new InvalidArgumentException('stripColors must be true or false.');
-        }
-        unset($html['stripColors']);
-        foreach ($html as $key => $value) {
-            if (!preg_match('/\\A(?:class|id|title|role|width|height|aria-[a-z-]+)\\z/', (string) $key) || !is_string($value) || str_contains($value, '{') || str_contains($value, '[')) {
-                throw new InvalidArgumentException('Unsupported SVG wrapper attribute.');
+        unset($html['src'], $html['stripColors']);
+        // Etch interpolates wrapper attributes into a preg_replace replacement after SVG sanitization.
+        foreach ($html as $value) {
+            if (is_string($value) && strpbrk($value, '$\\{[') !== false) {
+                throw new InvalidArgumentException('SVG wrapper values must be literal and cannot use replacement metacharacters.');
             }
         }
         self::validateAttributes($html, 'svg');
@@ -662,30 +604,33 @@ final class BlockEditor
         self::validateAttrs('etch/element', $attrs);
     }
 
-    private static function validateAttributes(mixed $attributes, string $tag, bool $patch = false): void
+    private static function validateAttributes(mixed $attributes, string $tag): void
     {
         if (!is_array($attributes) || count($attributes) > 100) {
             throw new InvalidArgumentException('attributes must be an object with at most 100 entries.');
         }
-        if ($tag === 'iframe' && !current_user_can('unfiltered_html')) {
+        if (strtolower($tag) === 'iframe' && !current_user_can('unfiltered_html')) {
             throw new InvalidArgumentException('Iframe authoring requires unfiltered_html.');
         }
         foreach ($attributes as $key => $value) {
-            if ($tag === 'iframe' && $key === 'src' && (!is_string($value) || !str_starts_with($value, 'https://') || !wp_parse_url($value, PHP_URL_HOST))) {
+            if (strtolower($tag) === 'iframe' && strtolower((string) $key) === 'src' && (!is_string($value) || !str_starts_with($value, 'https://') || !wp_parse_url($value, PHP_URL_HOST))) {
                 throw new InvalidArgumentException('Iframe sources require an absolute HTTPS URL.');
             }
-            if ($patch && $value === null) {
+            if ($value === null) {
                 continue;
             }
             if (
-                !is_string($key) || !preg_match('/\A(?:class|id|title|role|href|target|rel|src|alt|width|height|loading|type|allowfullscreen|referrerpolicy|aria-[a-z-]+|data-[a-z-]+)\z/', $key) ||
-                !is_string($value) || strlen($value) > 8192 || preg_match('/[<>\x00-\x1f\x7f]/', $value)
+                !is_string($key) || !preg_match('/\A[a-z_:][a-z0-9_.:-]*\z/i', $key) || preg_match('/\A(?:on|srcdoc\z|xmlns)/i', $key) ||
+                !is_scalar($value) || strlen((string) $value) > 8192 || preg_match('/[\x00-\x1f\x7f]/', (string) $value)
             ) {
                 throw new InvalidArgumentException('Unsupported HTML attribute, value or dynamic expression.');
             }
-            if (in_array($key, ['href', 'src'], true)) {
+            if (strtolower($key) === 'style' && rtrim(safecss_filter_attr((string) $value), ';') !== rtrim(trim((string) $value), ';')) {
+                throw new InvalidArgumentException('Unsafe CSS declarations.');
+            }
+            if (in_array(strtolower($key), wp_kses_uri_attributes(), true)) {
                 // Etch sanitizes the resolved URL. Check only the protocol supplied literally here.
-                $literal = preg_replace('/\{[^{}]*\}/', 'etch-expression', $value);
+                $literal = preg_replace('/\{[^{}]*\}/', 'etch-expression', (string) $value);
                 if (wp_kses_bad_protocol($literal, wp_allowed_protocols()) !== $literal) {
                     throw new InvalidArgumentException('Unsafe URL.');
                 }

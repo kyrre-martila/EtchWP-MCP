@@ -55,13 +55,6 @@ final class EtchGateway
         return ['items' => $items, 'page' => $page, 'has_more' => count($keys) > $offset + $perPage];
     }
 
-    /** Same Etch collection permission check, without exposing definitions. */
-    public static function allStyleIds(): array|WP_Error
-    {
-        $data = self::get('/etch-api/styles');
-        return is_wp_error($data) ? $data : array_map('strval', array_keys($data));
-    }
-
     public static function canSave(int $id): ?WP_Error
     {
         $route = '/etch-api/post/' . $id . '/blocks';

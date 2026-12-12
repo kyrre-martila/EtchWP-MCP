@@ -39,7 +39,7 @@ final class ScriptPolicy
     public static function validate(mixed $script): void
     {
         self::requirePermission();
-        if (!is_array($script) || array_keys($script) !== ['code'] || !is_string($script['code'])) {
+        if (!is_array($script) || !is_string($script['code'] ?? null)) {
             throw new InvalidArgumentException('Native script must contain a Base64 code string.');
         }
         $encoded = $script['code'];
@@ -48,10 +48,10 @@ final class ScriptPolicy
         }
         $code = base64_decode($encoded, true);
         if (
-            $code === false || base64_encode($code) !== $encoded || strlen($code) > self::MAX_BYTES
+            $code === false || strlen($code) > self::MAX_BYTES
             || preg_match('//u', $code) !== 1 || str_contains($code, "\0") || stripos($code, '</script') !== false
         ) {
-            throw new InvalidArgumentException('Native script requires canonical Base64 UTF-8 source.');
+            throw new InvalidArgumentException('Native script requires valid Base64 UTF-8 source.');
         }
     }
 

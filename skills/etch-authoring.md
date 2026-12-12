@@ -66,7 +66,7 @@ manage WordPress metadata while being denied Etch block saves. Do not bypass it.
 
 The authenticated user must have `unfiltered_html` plus the normal native operation permissions. No site configuration is required by default. Respect an explicit site opt-out (`ETCHWP_MCP_ALLOW_SCRIPTS` set to false); never override it or elevate permissions.
 
-For supported native Etch blocks, supply `attrs.script` on insertion or `patch.script` on update as `{"source":"console.log('example');"}`. Native storage is `{"code":"<canonical Base64 UTF-8>"}`. Source is limited to 65536 bytes; NUL bytes and closing script tag prefixes are rejected. Inspection exposes decoded source where supported. Use `patch.script:null` for explicit removal.
+For supported native Etch blocks, supply `attrs.script` on insertion or `patch.script` on update as `{"source":"console.log('example');"}`. Native storage uses a Base64 UTF-8 `code` field. Source is limited to 65536 bytes; NUL bytes and closing script tag prefixes are rejected. Inspection exposes decoded source where supported. Use `patch.script:null` for explicit removal.
 
 Inspect, dry-run, save and verify the exact source. Script-bearing duplication, restoration, publishing and supported indirect references are subject to permission checks. Do not use raw HTML, event attributes or alternative APIs to bypass the policy. JavaScript runs with the site's browser origin privileges, not in a sandbox. Disabling authoring does not disable existing scripts. Review code and verify actual execution on staging before publication.
 
@@ -170,10 +170,7 @@ uses tag `img`, `attributes.src` set to an image URL,
 http/https/mailto/tel or relative URLs. Existing style references can be assigned
 with `styles:["an-id-from-inspect-styles"]`; definitions are not modified.
 
-Allowed new tags: div, section, main, article, aside, header, footer, nav, p, span,
-h1–h6, a, button, img, iframe, ul, ol, li, figure, figcaption, strong, em, br, hr.
-Allowed HTML attribute keys: class, id, title, role, href, target, rel, src, alt,
-width, height, loading, type, aria-* and data-* (bounded strings).
+Native element tags follow the WordPress post HTML context, with restricted iframe support. Native attributes can be patched by name. The bridge checks values that can activate browser code or change the HTML structure. Use the installed block registry from `inspect-content` mode `block-types` for native block discovery.
 Etch interprets dynamic expressions in text and attributes. Use WordPress shortcode syntax, including the escaped form `[[gallery]]` where WordPress treats it as literal text. The installed renderer and shortcode provider determine behavior. Shortcode execution follows native rendering, including a native REST response when it requests rendered content. HTML filtering and executable script checks still apply.
 
 New rich-text links and images are checked for safe markup and URLs. Untouched native content is preserved by targeted edits.
@@ -944,4 +941,11 @@ Native iframe elements require WordPress unfiltered_html and an absolute HTTPS s
 
 ## Native SVG icons
 
-Use a leaf `etch/svg` block with `tag: "svg"`, `attributes.src` set to a canonical `data:image/svg+xml;base64,` URI (maximum decoded 64 KiB), or a decimal string identifying an authorized local SVG attachment. Use static class, accessibility and sizing attributes and existing style IDs. Inline SVG accepts static geometric elements only; scripts, external references, styles, XML declarations and arbitrary URLs are rejected. Native Etch sanitization is required. `stripColors` accepts the strings `true` and `false`. Authoring requires `unfiltered_html`. No icon library or remote runtime dependency is needed.
+Use `etch/svg` with a bounded `data:image/svg+xml;base64,` URI or a readable local SVG attachment ID. Etch sanitizes SVG elements and attributes before rendering. Keep wrapper values literal and leave out replacement metacharacters. Remote and dynamic SVG sources can cause server-side requests and are unavailable through this operation.
+
+
+## Non-REST content and template parts
+
+Use `inspect-content` and `manage-content` with the native `post_type` for editable custom posts even when REST is disabled. Use `action:terms` with `fields.terms` for native taxonomy assignments. For unregistered post or term metadata, use `mode:native-meta` and explicit `keys`, then send the same selection with the returned revision when writing or restoring.
+
+Use `inspect-library` and `manage-library` with `kind:template-parts` for stored WordPress template parts. Supply `slug`, `name`, optional `area` and native `blocks` on creation. Keep the numeric ID and revision for updates. Insert a native `core/template-part` with the part’s slug and theme. Active references are checked before deleting the part.

@@ -10,8 +10,6 @@ use WP_Error;
 /** Native Etch preferences and front-page assignments. */
 final class SettingsAbilities
 {
-    private const KEYS = ['remove_wp_default_styles_and_scripts', 'partial_class_fix', 'component_editor_redesign', 'overwrite_on_paste', 'component_instance_inputs_redesign', 'enable_asset_manager', 'load_wp_api_script', 'lazy_structure_tree', 'remove_woocommerce_styles', 'enable_woocommerce_integration'];
-
     public static function register(): void
     {
         NativeResource::register('settings', array_replace(NativeResource::common(), ['scope' => ['type' => 'string', 'enum' => ['preferences', 'wordpress']]]), 'Inspect and update verified non-sensitive Etch boolean preferences. Actions update/restore. Failed batches attempt native compensation and independently report recovery. Snapshots contain only permitted preferences. Global acknowledgement required. scope wordpress is limited to native front/posts-page assignments and posts per page with recovery.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canAccess']);
@@ -26,11 +24,8 @@ final class SettingsAbilities
     {
         wp_cache_delete('alloptions', 'options');
         wp_cache_delete('etch_settings', 'options');
-        $state = [];
-        foreach (self::KEYS as $key) {
-            $state[$key] = NativeResource::request('GET', '/etch-api/settings/' . $key);
-        }
-        return $state;
+        // The service masks credentials. Boolean preferences are already typed native values.
+        return array_filter(NativeResource::request('GET', '/etch-api/settings'), 'is_bool');
     }
 
     public static function inspect(mixed $input): array|WP_Error
@@ -67,12 +62,15 @@ final class SettingsAbilities
             $before = self::state();
             NativeResource::expect($before, $input);
             $fields = $input['action'] === 'restore' ? NativeResource::restore('settings', $input['snapshot_id'] ?? '', 'preferences') : ($input['fields'] ?? []);
-            if (!$fields || array_diff(array_keys($fields), self::KEYS)) {
-                throw new InvalidArgumentException('Only documented non-sensitive preference keys may be changed.');
+            if (!$fields || array_diff_key($fields, $before)) {
+                throw new InvalidArgumentException('Choose existing native boolean preferences.');
             }
             foreach ($fields as $key => $value) {
                 if (!is_bool($value)) {
                     throw new InvalidArgumentException('Native preferences require boolean values.');
+                }
+                if ($key === 'allow_raw_html_unsafe_usage' && $value) {
+                    ScriptPolicy::requirePermission();
                 }
                 NativeResource::prepare('PUT', '/etch-api/settings/' . $key, ['value' => $value]);
             }

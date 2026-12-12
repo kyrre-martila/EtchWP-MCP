@@ -177,6 +177,8 @@ add_role('mcp_classic_manager', 'Classic menu manager fixture', ['read' => true,
 $classicManagerId = wp_insert_user(['user_login' => 'classic-manager-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password(32), 'role' => 'mcp_classic_manager']);
 wp_set_current_user($classicManagerId);
 classicCheck(!current_user_can('edit_posts') && !is_wp_error($classicRead->execute(['kind' => 'classic-menus'])), 'Classic resource permissions follow native theme capabilities');
-classicCheck(is_wp_error($classicRead->execute(['kind' => 'blocks'])), 'Existing block navigation permissions remain enforced');
+$nativeNav = new WP_REST_Request('GET', '/wp/v2/navigation');
+$nativeNav->set_query_params(['context' => 'edit']);
+classicCheck(rest_do_request($nativeNav)->is_error() === is_wp_error($classicRead->execute(['kind' => 'blocks'])), 'Block navigation follows the native edit-context permission');
 wp_set_current_user(0);
 classicCheck(is_wp_error($classicRead->execute(['kind' => 'classic-menus'])), 'Anonymous classic navigation reads are denied');

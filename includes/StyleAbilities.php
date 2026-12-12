@@ -29,6 +29,7 @@ final class StyleAbilities
             'id' => self::ID, 'new_id' => self::ID,
             'fields' => self::object(['selector' => ['type' => 'string', 'maxLength' => 2048],
                 'css' => ['type' => 'string', 'maxLength' => 262144],
+                'collection' => ['type' => 'string', 'maxLength' => 200],
                 'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 200],
                 'type' => ['type' => 'string', 'enum' => ['default', '@custom-media']]], []),
             'find' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 262144],
@@ -328,7 +329,7 @@ final class StyleAbilities
                 'reference_scope' => 'Conservative saved-content/native-CSS scan; acknowledged stylesheet removal may still affect runtime consumers.'];
         }
         $fields = $op['fields'] ?? [];
-        $allowedFields = $kind === 'styles' ? ['selector', 'css'] : ['name', 'css', 'type'];
+        $allowedFields = $kind === 'styles' ? ['selector', 'css', 'collection'] : ['name', 'css', 'type'];
         if (array_diff(array_keys($fields), $allowedFields) || ($action === 'rename' && array_keys($fields) !== [$kind === 'styles' ? 'selector' : 'name'])) {
             throw new InvalidArgumentException('Only verified native authoring fields are accepted. Rename accepts only selector or name.');
         }
@@ -371,8 +372,8 @@ final class StyleAbilities
 
     private static function editable(array $entry): void
     {
-        if (!empty($entry['readonly']) || (isset($entry['collection']) && $entry['collection'] !== 'default')) {
-            throw new InvalidArgumentException('Readonly and externally managed collections cannot be modified or duplicated.');
+        if (!empty($entry['readonly'])) {
+            throw new InvalidArgumentException('Native readonly styles cannot be modified or duplicated.');
         }
     }
 

@@ -23,28 +23,24 @@ final class NativeBlocks
         if ($name === 'core/block') {
             $ref = $attrs['ref'] ?? null;
             $post = is_int($ref) ? get_post($ref) : null;
-            if (array_diff(array_keys($attrs), ['ref']) || !$post || $post->post_type !== 'wp_block' || $post->post_status !== 'publish' || get_post_meta($ref, 'etch_component_html_key', true) || !current_user_can('read_post', $ref)) {
+            if (!$post || $post->post_type !== 'wp_block' || $post->post_status !== 'publish' || get_post_meta($ref, 'etch_component_html_key', true) || !current_user_can('read_post', $ref)) {
                 throw new InvalidArgumentException('Pattern references require an authorized published native pattern. Use etch/component for components.');
             }
             return;
         }
         if ($name === 'core/template-part') {
             $slug = $attrs['slug'] ?? '';
-            if (array_diff(array_keys($attrs), ['slug', 'theme', 'area', 'tagName', 'className']) || !is_string($slug) || $slug === '' || strlen($slug) > 200 || sanitize_title($slug) !== $slug || ($attrs['theme'] ?? get_stylesheet()) !== get_stylesheet() || !current_user_can('edit_theme_options')) {
-                throw new InvalidArgumentException('Template-part references require a canonical current-theme slug and native theme permissions.');
+            $theme = $attrs['theme'] ?? get_stylesheet();
+            if (!is_string($slug) || !is_string($theme) || $slug === '' || str_contains($theme, '//')) {
+                throw new InvalidArgumentException('Invalid native template-part identity.');
             }
-            if (isset($attrs['tagName']) && !in_array($attrs['tagName'], ['header', 'footer', 'section', 'div', 'aside', 'nav'], true)) {
-                throw new InvalidArgumentException('Unsupported template-part semantic wrapper.');
+            $tag = $attrs['tagName'] ?? 'div';
+            if (!is_string($tag) || !isset(wp_kses_allowed_html('post')[strtolower($tag)])) {
+                throw new InvalidArgumentException('Template-part wrapper must be a WordPress post HTML tag.');
             }
-            if (isset($attrs['className']) && (!is_string($attrs['className']) || strlen($attrs['className']) > 1000 || !preg_match('/\A[a-zA-Z0-9_ -]*\z/', $attrs['className']))) {
-                throw new InvalidArgumentException('Template-part classes require plain bounded class tokens.');
-            }
-            if (isset($attrs['area']) && !in_array($attrs['area'], array_column(get_allowed_block_template_part_areas(), 'area'), true)) {
-                throw new InvalidArgumentException('Choose a registered native template-part area.');
-            }
-            $part = get_block_template(get_stylesheet() . '//' . $slug, 'wp_template_part');
-            if (!$part || ($part->status ?? 'publish') !== 'publish' || !empty($part->wp_id) && (!current_user_can('read_post', $part->wp_id) || !current_user_can('edit_post', $part->wp_id))) {
-                throw new InvalidArgumentException('Native template part is missing or unauthorized.');
+            $part = get_block_template($theme . '//' . $slug, 'wp_template_part');
+            if ($part && !empty($part->wp_id) && !current_user_can('read_post', $part->wp_id)) {
+                throw new InvalidArgumentException('WordPress denied access to this template part.');
             }
             return;
         }
@@ -68,20 +64,7 @@ final class NativeBlocks
             }
             return;
         }
-        if ($name === 'core/post-content') {
-            if ($attrs) {
-                throw new InvalidArgumentException('Post-content uses its native empty attributes contract.');
-            }
-            return;
-        }
-        $allowed = $name === 'etch/component' ? ['ref', 'attributes'] : ['name'];
-        if (array_diff(array_keys($attrs), $allowed)) {
-            throw new InvalidArgumentException('Unsupported native component/slot attribute.');
-        }
         if ($name !== 'etch/component') {
-            if (!is_string($attrs['name'] ?? null) || !preg_match('/\A[a-zA-Z][a-zA-Z0-9_-]{0,63}\z/', $attrs['name'])) {
-                throw new InvalidArgumentException('Slots require a stable name.');
-            }
             return;
         }
         $ref = $attrs['ref'] ?? null;
@@ -118,22 +101,11 @@ final class NativeBlocks
         }
         $keys = [];
         foreach ($properties as $property) {
-            if (!is_array($property) || !preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $property['key'] ?? '') || isset($keys[$property['key']]) || !is_string($property['name'] ?? null)) {
+            if (!is_array($property) || !is_string($property['key'] ?? null) || $property['key'] === '' || isset($keys[$property['key']]) || !is_string($property['name'] ?? null)) {
                 throw new InvalidArgumentException('Property keys must be valid and unique; names are required.');
             }
             $keys[$property['key']] = true;
-            if (!in_array($property['type']['primitive'] ?? '', ['string', 'number', 'boolean', 'object', 'array'], true)) {
-                throw new InvalidArgumentException('Unsupported native property primitive.');
-            }
             $default = $property['default'] ?? null;
-            $primitive = $property['type']['primitive'];
-            if (
-                $default !== null && !match ($primitive) {
-                'string' => is_string($default), 'number' => is_int($default) || is_float($default), 'boolean' => is_bool($default), 'array', 'object' => is_array($default)
-                }
-            ) {
-                throw new InvalidArgumentException('Property default must match its primitive type.');
-            }
             self::safeValue($default);
             if (isset($property['properties'])) {
                 self::properties($property['properties'], $depth + 1);
@@ -153,7 +125,7 @@ final class NativeBlocks
         foreach ($blocks as $block) {
             if (($block['blockName'] ?? '') === 'etch/component') {
                 $ref = $block['attrs']['ref'] ?? 0;
-                if ($ref === $owner || in_array($ref, $stack, true)) {
+                if (!$ref || $ref === $owner || in_array($ref, $stack, true)) {
                     throw new InvalidArgumentException('Component cycle detected.');
                 }
                 self::attributes('etch/component', $block['attrs']);

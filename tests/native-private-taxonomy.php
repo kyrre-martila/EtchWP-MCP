@@ -108,3 +108,11 @@ privateTaxCheck($response->get_status() === 404, 'Administrative MCP support doe
 wp_set_current_user(1);
 wp_delete_term($child['id'], $taxonomy);
 wp_delete_term($parent['id'], $taxonomy);
+
+wp_set_current_user(1);
+$metaTerm = wp_insert_term('Native taxonomy metadata fixture', 'category');
+$termTarget = ['taxonomy' => 'category', 'id' => $metaTerm['term_id'], 'mode' => 'native-meta', 'keys' => ['mcp_term_annotation']];
+$termMeta = $read->execute($termTarget);
+$termSaved = $write->execute($termTarget + ['action' => 'native-meta', 'expected_revision' => $termMeta['revision'], 'values' => ['mcp_term_annotation' => 'Native value']]);
+privateTaxCheck(!is_wp_error($termSaved) && get_term_meta($metaTerm['term_id'], 'mcp_term_annotation', true) === 'Native value', 'Explicit unregistered term metadata uses the native term key capability');
+wp_delete_term($metaTerm['term_id'], 'category');

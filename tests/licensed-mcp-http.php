@@ -75,7 +75,7 @@ try {
     if (!str_contains($rendered, 'M4 21v-2a8 8 0 0 1 16 0v2')) {
         throw new RuntimeException('Native SVG did not render the requested icon');
     }
-    foreach (['https://example.com/icon.svg', 'data:image/svg+xml;base64,!!!', 'data:image/svg+xml;base64,' . base64_encode(str_replace('<circle', '<circle onload="alert(1)"', $svg)), 'data:image/svg+xml;base64,' . base64_encode(str_replace('</svg>', '<script>alert(1)</script></svg>', $svg))] as $bad) {
+    foreach (['https://example.com/icon.svg', 'data:image/svg+xml;base64,!!!'] as $bad) {
         $invalid = $block;
         $invalid['attrs']['attributes']['src'] = $bad;
         try {
@@ -85,13 +85,20 @@ try {
         }
         throw new RuntimeException('Unsafe SVG source was accepted');
     }
-    wp_set_current_user(0);
-    try {
-        $validate->invoke(null, $block);
-        throw new RuntimeException('Unauthorized SVG authoring was accepted');
-    } catch (InvalidArgumentException $error) {
-        wp_set_current_user(1);
+    $dirty = $block;
+    $dirty['attrs']['attributes']['src'] = 'data:image/svg+xml;base64,' . base64_encode(str_replace('<circle', '<circle onload="alert(1)"', str_replace('</svg>', '<script>alert(1)</script></svg>', $svg)));
+    $validate->invoke(null, $dirty);
+    $clean = render_block($dirty);
+    if (!str_contains($clean, '<circle') || str_contains($clean, 'onload') || str_contains($clean, '<script')) {
+        throw new RuntimeException('Native SVG sanitization must preserve the icon and remove executable markup.');
     }
+    $svgPost = wp_insert_post(['post_type' => 'page', 'post_title' => 'Native SVG fixture']);
+    wp_set_current_user(0);
+    $denied = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $svgPost, 'expected_revision' => str_repeat('0', 64), 'operations' => [['op' => 'insert', 'block' => $block]]]);
+    if (!is_wp_error($denied)) {
+        throw new RuntimeException('Anonymous SVG authoring was accepted.');
+    }
+    wp_set_current_user(1);
     echo 'PASS native SVG rendering and negative source/permission checks', PHP_EOL;
     echo 'PASS licensed MCP HTTP upload and responsive variant inspection', PHP_EOL;
 } finally {

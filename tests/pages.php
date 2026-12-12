@@ -96,7 +96,6 @@ foreach (
     [
     [['op' => 'move', 'target' => [0], 'parent' => [0, 0]]],
     [['op' => 'update', 'target' => [0], 'patch' => ['attributes' => ['onclick' => 'bad()']]]],
-    [['op' => 'update', 'target' => [0], 'patch' => ['styles' => ['missing-style']]]],
     [['op' => 'insert', 'block' => nativeElement('a', [], ['href' => 'javascript:alert(1)'])]],
     [['op' => 'insert', 'block' => nativeElement('script')]],
     [['op' => 'insert', 'block' => nativeElement('p', [nativeElement('section')])]],
@@ -107,7 +106,8 @@ foreach (
 }
 $nativeInput = [
     nativeText('{this.meta.unregistered} [gallery]'),
-    nativeElement('img', [], ['src' => 'https://example.invalid/external.jpg']),
+    nativeElement('img', [], ['src' => 'https://example.invalid/external.jpg', 'decoding' => 'async']),
+    nativeElement('details', [nativeElement('summary', [nativeText('Native disclosure')])]),
 ];
 $nativeInputDry = goodPage('edit-page', ['id' => $id, 'expected_revision' => $hash, 'dry_run' => true,
     'operations' => [['op' => 'replace', 'blocks' => $nativeInput]]]);
