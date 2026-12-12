@@ -129,7 +129,7 @@ final class DynamicAbilities
                     $types[] = ['name' => $type->name, 'fields' => $fields];
                 }
                 return ['post_types' => $types, 'taxonomies' => array_values(get_taxonomies(['public' => true])),
-                    'loop_types' => ['wp-query', 'wp-terms', 'main-query', 'json'], 'paths' => ['this.title', 'this.permalink.full', 'this.image.url', 'item.title', 'item.meta.PUBLIC_REGISTERED_FIELD', 'props.heading', 'site.name'],
+                    'loop_types' => array_merge(['wp-query', 'wp-terms', 'main-query', 'json'], current_user_can('manage_options') && current_user_can('edit_posts') ? ['wp-users'] : []), 'paths' => ['this.title', 'this.permalink.full', 'this.image.url', 'item.title', 'item.meta.PUBLIC_REGISTERED_FIELD', 'props.heading', 'site.name'],
                     'modifiers' => ['toUpperCase()', 'toLowerCase()', 'trim()', 'ltrim()', 'rtrim()', 'length()', 'toSlug()', 'toString()', 'toBool()', 'stripTags()', 'htmlEncode()', 'urlEncode()', 'toInt()', 'ceil()', 'floor()', 'round()', 'truncateChars(1..1000)', 'truncateWords(1..1000)', 'dateFormat(quoted literal)'],
                     'limits' => 'Only public published unprotected post queries; registered REST-exposed metadata; no user/account/option paths, arbitrary calls, PHP or SQL. Current templates/components share these policies.'];
             }

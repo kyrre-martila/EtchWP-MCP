@@ -499,6 +499,23 @@ final class DynamicPolicy
             NativeBlocks::safeValue($config['data']);
             return;
         }
+        if ($type === 'wp-users') {
+            if (!current_user_can('manage_options') || !current_user_can('edit_posts')) {
+                throw new InvalidArgumentException('Native user loops require administrator authoring permissions.');
+            }
+            $args = $config['args'] ?? [];
+            if (!is_array($args) || array_diff(array_keys($args), ['include', 'number', 'orderby', 'order'])) {
+                throw new InvalidArgumentException('User loops support explicit inclusion and bounded sorting only.');
+            }
+            $include = $args['include'] ?? null;
+            if (!(is_string($include) && preg_match('/\A\$[a-zA-Z_]\w*\z/', $include)) && (!is_array($include) || !$include || count($include) > 50 || array_filter($include, static fn($id): bool => !is_int($id) || $id < 1))) {
+                throw new InvalidArgumentException('User loops require positive user IDs or a native parameter.');
+            }
+            if (!is_int($args['number'] ?? null) || $args['number'] < 1 || $args['number'] > 50 || !in_array($args['orderby'] ?? 'include', ['include', 'display_name', 'ID'], true) || !in_array($args['order'] ?? 'ASC', ['ASC', 'DESC'], true)) {
+                throw new InvalidArgumentException('User loops require bounded page size and supported sorting.');
+            }
+            return;
+        }
         if (!in_array($type, ['wp-query', 'wp-terms', 'main-query'], true)) {
             throw new InvalidArgumentException('Public post, term, main-query and JSON loops are supported. User/private query families are not exposed.');
         }

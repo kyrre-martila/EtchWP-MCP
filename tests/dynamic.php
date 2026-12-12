@@ -137,3 +137,8 @@ try {
     wp_set_current_user($adminId);
 }
 echo "Completed licensed dynamic phase\n";
+
+$userPreset = ['name' => 'Selected users', 'key' => 'selectedUsers', 'global' => true, 'config' => ['type' => 'wp-users', 'args' => ['include' => [1], 'number' => 1]]];
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Administrator can author bounded native user query');
+$userPreset['config']['args']['include'] = [];
+dynamicCheck(is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Empty literal user inclusion is refused');
