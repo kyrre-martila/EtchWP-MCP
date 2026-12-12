@@ -272,8 +272,10 @@ final class BlockEditor
         $path = $this->resolve($op['parent'] ?? [], true);
         if ($path) {
             $parent =& $this->at($path);
-            if (!in_array($parent['blockName'], ['etch/element', 'etch/dynamic-element', 'etch/component', 'etch/slot-content', 'etch/loop', 'etch/condition'], true) || in_array($parent['attrs']['tag'] ?? 'div', self::VOID_TAGS, true)) {
-                throw new InvalidArgumentException('Insert children into non-void Etch elements only.');
+            $nativePaginationChild = ($parent['blockName'] === 'core/query' && $block['blockName'] === 'core/query-pagination' && ($parent['attrs']['query']['inherit'] ?? false) === true)
+                || ($parent['blockName'] === 'core/query-pagination' && in_array($block['blockName'], ['core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next'], true));
+            if (!$nativePaginationChild && (!in_array($parent['blockName'], ['etch/element', 'etch/dynamic-element', 'etch/component', 'etch/slot-content', 'etch/loop', 'etch/condition'], true) || in_array($parent['attrs']['tag'] ?? 'div', self::VOID_TAGS, true))) {
+                throw new InvalidArgumentException('Insert children into non-void Etch elements or supported native pagination containers only.');
             }
             $blocks =& $parent['innerBlocks'];
         } else {
