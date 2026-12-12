@@ -121,18 +121,12 @@ $largePreset['config']['args']['posts_per_page'] = 51;
 dynamicCheck(true, 'Authorized Etch author accepts custom metadata and larger query pages');
 wp_set_current_user($editorId);
 try {
-    $validations = [
-        static fn() => \EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page'),
-        static fn() => \EtchWpMcp\DynamicPolicy::preset($largePreset),
-    ];
-    foreach ($validations as $validate) {
-        try {
-            $validate();
-            dynamicCheck(false, 'Editor must not acquire advanced authoring permissions');
-        } catch (InvalidArgumentException $error) {
-            dynamicCheck(true, 'Editor remains subject to restricted dynamic policy');
-        }
-    }
+    \EtchWpMcp\DynamicPolicy::expression('person.displayName');
+    \EtchWpMcp\DynamicPolicy::expression('this.meta._bil_team_spond', 'club_team');
+    \EtchWpMcp\DynamicPolicy::expression('this.meta.bil_team_coaches.unserializePHP()', 'club_team');
+    dynamicCheck(true, 'Expression syntax does not depend on WordPress role');
+    $nativePermission = \EtchWpMcp\EtchGateway::permission(new WP_REST_Request('PUT', '/etch-api/loops')) === null;
+    dynamicCheck(\EtchWpMcp\DynamicAbilities::canWrite() === $nativePermission, 'Loop authoring follows native route permission');
 } finally {
     wp_set_current_user($adminId);
 }
