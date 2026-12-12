@@ -58,10 +58,10 @@ $usage = workflowCall('inspect-library', ['kind' => 'components', 'id' => $compo
 workflowCheck(count($usage['items']) >= 2, 'Cross-feature component usage includes page and template consumers');
 $status = workflowCall('inspect-acss', ['mode' => 'status']);
 workflowCheck($status['files']['automatic.css']['exists'] && $status['files']['automatic-variables.css']['exists'], 'Framework-owned assets survive the integrated authoring workflow');
-// The source metadata registration is what authorizes public dynamic field use.
+// Etch resolves metadata in its native context, independently of WordPress REST.
 $private = workflowBlock('etch/condition', ['condition' => ['operator' => 'isTruthy', 'leftHand' => 'this.meta._private']], [workflowBlock('etch/text', ['content' => 'Hidden'])]);
-$denied = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'insert', 'block' => $private]]]);
-workflowCheck(is_wp_error($denied), 'Structured dynamic conditions cannot bypass private metadata policy');
+$savedCondition = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'insert', 'block' => $private]]]);
+workflowCheck(!is_wp_error($savedCondition) && str_contains(get_post($page['id'])->post_content, 'this.meta._private'), 'Native condition operands survive MCP authoring');
 foreach (['subscriber', 'author', 'editor'] as $role) {
     $user = get_user_by('login', 'styles-' . $role);
     wp_set_current_user($user->ID);

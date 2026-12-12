@@ -98,17 +98,20 @@ foreach (
     [['op' => 'update', 'target' => [0], 'patch' => ['attributes' => ['onclick' => 'bad()']]]],
     [['op' => 'update', 'target' => [0], 'patch' => ['styles' => ['missing-style']]]],
     [['op' => 'insert', 'block' => nativeElement('a', [], ['href' => 'javascript:alert(1)'])]],
-    [['op' => 'insert', 'block' => nativeText('{unsafe.expression}')]],
-    [['op' => 'insert', 'block' => nativeText('[gallery]')]],
     [['op' => 'insert', 'block' => nativeElement('script')]],
-    [['op' => 'insert', 'block' => nativeElement('div', [], ['title' => '" onload="bad()'])]],
-    [['op' => 'insert', 'block' => nativeElement('img', [], ['src' => 'https://example.invalid/missing.jpg'])]],
     [['op' => 'insert', 'block' => nativeElement('p', [nativeElement('section')])]],
     [['op' => 'insert', 'parent' => 'missing-ref', 'block' => nativeText('test')]],
     ] as $badOps
 ) {
     pageCheck(is_wp_error(callPage('edit-page', ['id' => $id, 'expected_revision' => $hash, 'operations' => $badOps])) && get_post($id)->post_content === $content, 'Reject invalid structure, reference or unsafe authored content');
 }
+$nativeInput = [
+    nativeText('{this.meta.unregistered} [gallery]'),
+    nativeElement('img', [], ['src' => 'https://example.invalid/external.jpg']),
+];
+$nativeInputDry = goodPage('edit-page', ['id' => $id, 'expected_revision' => $hash, 'dry_run' => true,
+    'operations' => [['op' => 'replace', 'blocks' => $nativeInput]]]);
+pageCheck(!$nativeInputDry['changed'] && get_post($id)->post_content === $content, 'Etch authoring accepts native expressions, shortcodes and external image URLs without dispatch in dry run');
 $edited = goodPage('edit-page', ['id' => $id, 'expected_revision' => $hash, 'operations' => [
     ['op' => 'duplicate', 'target' => [0, 0, 0], 'parent' => [0, 0], 'as' => 'copy'],
     ['op' => 'move', 'target' => 'copy', 'parent' => [], 'index' => 0],

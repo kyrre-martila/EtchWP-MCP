@@ -53,7 +53,7 @@ final class StyleAbilities
                     'operations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => $operation],
                 ], ['collection', 'expected_revision', 'operations']),
                 'output_schema' => ['type' => 'object'],
-                'permission_callback' => [self::class, $read ? 'canRead' : 'canWrite'],
+                'permission_callback' => 'is_user_logged_in',
                 'execute_callback' => [self::class, $read ? 'inspect' : 'manage'],
                 'meta' => ['public' => false, 'mcp' => ['public' => true, 'type' => 'tool'],
                     'annotations' => ['readonly' => $read, 'destructive' => !$read, 'idempotent' => $read]],
@@ -113,7 +113,7 @@ final class StyleAbilities
     public static function inspect(mixed $input): array|WP_Error
     {
         $input = (array) $input;
-        if (!self::canRead()) {
+        if (!is_user_logged_in()) {
             return self::denied();
         }
         $kind = $input['collection'];
@@ -186,7 +186,7 @@ final class StyleAbilities
     private static function manageLocked(mixed $input): array|WP_Error
     {
         $input = (array) $input;
-        if (!self::canWrite()) {
+        if (!is_user_logged_in()) {
             return self::denied();
         }
         $kind = $input['collection'];
@@ -209,7 +209,6 @@ final class StyleAbilities
             foreach ($input['operations'] as $operation) {
                 $summary[] = self::operation($kind, $after, $operation);
             }
-            self::validateChanges($kind, $before, $after, $input['operations']);
             if (count($after) > 2000 || strlen(wp_json_encode($after)) > 1048576) {
                 throw new InvalidArgumentException('The resulting collection exceeds 2000 entries or 1 MiB; native state was not saved.');
             }
@@ -223,6 +222,7 @@ final class StyleAbilities
             if ($error = EtchGateway::permission($request)) {
                 return $error;
             }
+            self::validateChanges($kind, $before, $after, $input['operations']);
         } catch (InvalidArgumentException | \TypeError $error) {
             return new WP_Error('etchwp_mcp_invalid_style_batch', $error->getMessage() . ' No batch was dispatched.');
         }

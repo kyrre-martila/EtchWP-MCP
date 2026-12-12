@@ -384,7 +384,6 @@ final class ContentAbilities
                 if (($action === 'restore' || isset($input['snapshot_id']) || $publishing) && ScriptPolicy::effectiveInventory($contentBlocks)) {
                     ScriptPolicy::requirePermission();
                 }
-                DynamicPolicy::document($contentBlocks, $postType);
                 if ($fields['status'] === 'future') {
                     $date = rest_get_date_with_gmt($fields['date'] ?? $before['document']['date'] ?? '');
                     if (!$date || strtotime($date[1] . ' UTC') <= time()) {
@@ -412,12 +411,10 @@ final class ContentAbilities
                 $method = 'PUT';
                 $target = '/etch-api/cms/post/' . $input['id'] . '/field-values';
                 NativeBlocks::safeValue($input['values'] ?? []);
-                DynamicPolicy::values($input['values'] ?? [], $input['post_type'] ?? 'post');
                 $fields = ['values' => self::validateValues((int) $input['id'], $before['values'], $input['values'] ?? [])];
             }
             if (isset($input['snapshot_id']) && !empty($input['values']) && !$term) {
                 NativeBlocks::safeValue($input['values']);
-                DynamicPolicy::values($input['values'], $input['post_type'] ?? 'post');
                 $input['values'] = self::validateValues((int) $input['id'], $before['values'], $input['values']);
                 NativeResource::prepare('PUT', '/etch-api/cms/post/' . $input['id'] . '/field-values', ['values' => $input['values']]);
             }
@@ -513,7 +510,6 @@ final class ContentAbilities
                     throw new InvalidArgumentException('Previous native terms could not be inspected.');
                 }
             }
-            DynamicPolicy::document(parse_blocks($before['document']['content']['raw'] ?? ''), $postType);
             if (!empty($input['dry_run'])) {
                 return ['dry_run' => true, 'changed' => false, 'terms' => $terms, 'revision' => NativeResource::revision($before)];
             }

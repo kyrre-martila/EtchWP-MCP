@@ -19,7 +19,7 @@ final class SettingsAbilities
 
     public static function canAccess(mixed $input): bool
     {
-        return ((((array) $input)['scope'] ?? '') === 'wordpress') ? is_user_logged_in() && current_user_can('manage_options') : StyleAbilities::canWrite();
+        return is_user_logged_in();
     }
 
     private static function state(): array

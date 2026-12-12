@@ -509,10 +509,6 @@ final class BlockEditor
 
     private static function validateText(mixed $content, string $original = ''): void
     {
-        if (is_string($content)) {
-            $content = NativeBlocks::text($content);
-            $original = NativeBlocks::text($original);
-        }
         if (!is_string($content) || wp_kses_post($content) !== $content) {
             throw new InvalidArgumentException('Text must contain WordPress-safe rich HTML.');
         }
@@ -542,16 +538,6 @@ final class BlockEditor
                 throw new InvalidArgumentException('New rich text srcset is outside the verified media authoring subset.');
             }
             self::validateAttributes([$key => $value], $tag);
-        }
-        // Shortcode execution is separate from native dynamic expression authoring.
-        global $shortcode_tags;
-        if ($shortcode_tags && !current_user_can('unfiltered_html')) {
-            $pattern = '/' . get_shortcode_regex(array_keys($shortcode_tags)) . '/s';
-            preg_match_all($pattern, $original, $before);
-            preg_match_all($pattern, $content, $after);
-            if (array_diff($after[0], $before[0])) {
-                throw new InvalidArgumentException('New executable shortcodes require unfiltered_html.');
-            }
         }
     }
 
@@ -688,26 +674,21 @@ final class BlockEditor
             if ($tag === 'iframe' && $key === 'src' && (!is_string($value) || !str_starts_with($value, 'https://') || !wp_parse_url($value, PHP_URL_HOST))) {
                 throw new InvalidArgumentException('Iframe sources require an absolute HTTPS URL.');
             }
-            if (is_string($key) && is_string($value) && str_contains($value, '{') && DynamicPolicy::attribute($key, $value)) {
-                continue;
-            }
             if ($patch && $value === null) {
                 continue;
             }
             if (
                 !is_string($key) || !preg_match('/\A(?:class|id|title|role|href|target|rel|src|alt|width|height|loading|type|allowfullscreen|referrerpolicy|aria-[a-z-]+|data-[a-z-]+)\z/', $key) ||
-                !is_string($value) || strlen($value) > 8192 || preg_match('/[{}\[\]<>"\x00-\x1f\x7f]/', $value)
+                !is_string($value) || strlen($value) > 8192 || preg_match('/[<>\x00-\x1f\x7f]/', $value)
             ) {
                 throw new InvalidArgumentException('Unsupported HTML attribute, value or dynamic expression.');
             }
-            if (in_array($key, ['href', 'src'], true) && (esc_url_raw($value, ['http', 'https', 'mailto', 'tel']) !== $value || preg_match('/[\x00-\x20<>"\x7f]/', $value))) {
-                throw new InvalidArgumentException('Unsafe URL.');
-            }
-            if ($key === 'class' && !preg_match('/\A[a-zA-Z0-9_\- :\/]*\z/', $value)) {
-                throw new InvalidArgumentException('Invalid CSS class tokens.');
-            }
-            if ($key === 'src' && $tag === 'img' && !attachment_url_to_postid($value)) {
-                throw new InvalidArgumentException('Images must reference existing WordPress media URLs.');
+            if (in_array($key, ['href', 'src'], true)) {
+                // Etch sanitizes the resolved URL. Check only the protocol supplied literally here.
+                $literal = preg_replace('/\{[^{}]*\}/', 'etch-expression', $value);
+                if (wp_kses_bad_protocol($literal, wp_allowed_protocols()) !== $literal) {
+                    throw new InvalidArgumentException('Unsafe URL.');
+                }
             }
         }
     }

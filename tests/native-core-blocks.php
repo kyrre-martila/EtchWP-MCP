@@ -100,7 +100,6 @@ coreCheck(str_contains(get_post($coreChanged['id'])->post_content, 'Updated club
 $coreBad = [
     '<!-- wp:paragraph --><p><script>alert(1)</script></p><!-- /wp:paragraph -->',
     '<!-- wp:column --><div class="wp-block-column"></div><!-- /wp:column -->',
-    '<!-- wp:paragraph --><p>[registered_secret_shortcode]</p><!-- /wp:paragraph -->',
     '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta","args":{"key":"_private"}}}}} --><p>Bound value</p><!-- /wp:paragraph -->',
     '<!-- wp:paragraph {"unknown_provider_callback":"phpinfo"} --><p>Unknown contract</p><!-- /wp:paragraph -->',
     '<!-- wp:paragraph --><p><a href="javascript:alert(1)">Unsafe</a></p><!-- /wp:paragraph -->',
@@ -146,10 +145,10 @@ coreCheck(!is_wp_error($coreStyleUsage) && !array_intersect([$coreSaved['id'], $
 $coreStyleConsumer = coreContentCall(['action' => 'create', 'fields' => ['title' => 'Native core style consumer', 'blocks' => parse_blocks('<!-- wp:paragraph {"className":"' . $coreStyleId . '"} --><p class="' . $coreStyleId . '">Styled club content</p><!-- /wp:paragraph -->')]]);
 $coreStyleUsage = wp_get_ability('etchwp-mcp/inspect-styles')->execute(['collection' => 'styles', 'id' => $coreStyleId, 'mode' => 'usage']);
 coreCheck((bool) array_filter($coreStyleUsage['items'], static fn ($use): bool => ($use['post_id'] ?? null) === $coreStyleConsumer['id'] && $use['certainty'] === 'confirmed'), 'Literal native core class references remain confirmed and protected');
-$coreBoundPost = wp_insert_post(['post_type' => 'post', 'post_status' => 'draft', 'post_title' => 'Existing binding fixture', 'post_content' => $coreBad[3]], true);
+$coreBoundPost = wp_insert_post(['post_type' => 'post', 'post_status' => 'draft', 'post_title' => 'Existing binding fixture', 'post_content' => $coreBad[2]], true);
 $coreBoundState = wp_get_ability('etchwp-mcp/inspect-content')->execute(['id' => $coreBoundPost]);
 $coreBoundMutation = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'update', 'id' => $coreBoundPost, 'expected_revision' => $coreBoundState['revision'], 'fields' => ['title' => 'Would reuse unverified binding']]);
-coreCheck(is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_title === 'Existing binding fixture', 'Already persisted bindings cannot bypass source policy during content reuse');
+coreCheck(!is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_content === $coreBad[2], 'Unrelated title edits preserve existing native bindings');
 wp_delete_post($coreBoundPost, true); // Remove the deliberately unsafe fixture before unrelated recovery phases.
 
 $shortcodeCalls = 0;
@@ -180,3 +179,33 @@ $archiveEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($enhancedArc
 coreCheck(parse_blocks($archiveEditor->content())[0]['attrs']['enhancedPagination'] === true, 'Administrator can author native enhanced pagination');
 
 echo 'Completed native core block phase' . PHP_EOL;
+
+// The WordPress post editor supports shortcode authoring for authors without unfiltered_html.
+$author = wp_insert_user(['user_login' => 'mcp-shortcode-author', 'user_pass' => wp_generate_password(), 'role' => 'author']);
+coreCheck(is_int($author), 'Shortcode author fixture created');
+wp_set_current_user($author);
+coreCheck(!current_user_can('unfiltered_html'), 'Author has filtered HTML permissions');
+$executions = 0;
+add_shortcode('mcp_author_shortcode', static function () use (&$executions): string {
+    ++$executions;
+    return 'Synthetic author shortcode';
+});
+try {
+    $markup = '<!-- wp:shortcode -->[mcp_author_shortcode]<!-- /wp:shortcode -->';
+    $dry = coreContentCall(['action' => 'create', 'dry_run' => true, 'fields' => ['title' => 'Dry-run shortcode', 'blocks' => parse_blocks($markup)]]);
+    coreCheck(!$dry['changed'] && $executions === 0, 'Dry-run authoring does not execute shortcode callbacks');
+    $native = new WP_REST_Request('POST', '/wp/v2/posts');
+    $native->set_param('title', 'Native shortcode');
+    $native->set_param('content', $markup);
+    $nativeResult = rest_do_request($native);
+    $authored = coreContentCall(['action' => 'create', 'fields' => ['title' => 'MCP shortcode', 'blocks' => parse_blocks($markup)]]);
+    $stored = get_post($authored['id'])->post_content;
+    coreCheck(!$nativeResult->is_error() && parse_blocks($stored) === parse_blocks(get_post($nativeResult->get_data()['id'])->post_content), 'Native and MCP saves preserve the same shortcode syntax');
+    $beforeRender = $executions;
+    coreCheck(str_contains(apply_filters('the_content', $stored), 'Synthetic author shortcode') && $executions === $beforeRender + 1, 'Native rendering executes the shortcode');
+    wp_set_current_user(0);
+    coreCheck(is_wp_error(wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'create', 'fields' => ['title' => 'Denied', 'blocks' => parse_blocks($markup)]])), 'Anonymous shortcode persistence is denied');
+} finally {
+    remove_shortcode('mcp_author_shortcode');
+    wp_set_current_user(1);
+}

@@ -6,7 +6,7 @@ namespace EtchWpMcp;
 
 use InvalidArgumentException;
 
-/** Canonical native editor/frontend pairs, emitted from an already validated condition tree. */
+/** Canonical native editor/frontend pairs, for the optional condition formatting operation. */
 final class ConditionFormat
 {
     public static function pair(array $condition, int $depth = 0): array
@@ -75,21 +75,12 @@ final class ConditionFormat
                     throw new InvalidArgumentException('Native editor condition pairs require scalar literals rather than composite literal data.');
                 }
             } else {
-                return [$value, $value]; // The caller validates this public expression in its actual source context.
+                return [$value, $value];
             }
         }
         if (!is_bool($value) && !is_int($value) && !is_float($value) || is_float($value) && !is_finite($value) || is_numeric($value) && abs($value) > 9007199254740991) {
             throw new InvalidArgumentException('Use finite native scalar operands within the editor exact-number range.');
         }
         return [$value, wp_json_encode($value)];
-    }
-
-    public static function matches(string $text, array $condition): bool
-    {
-        if (strlen($text) > 4096) {
-            return false;
-        }
-        // Do not parse arbitrary strings: only the canonical format is accepted.
-        return trim($text) === self::pair($condition)['conditionString'];
     }
 }

@@ -67,39 +67,25 @@ final class EtchGateway
         $route = '/etch-api/post/' . $id . '/blocks';
         $request = new WP_REST_Request('POST', $route);
         $request->set_url_params(['post_id' => $id]);
-        foreach (rest_get_server()->get_routes() as $pattern => $handlers) {
-            if (!preg_match('@^' . $pattern . '$@i', $route)) {
-                continue;
-            }
-            foreach ($handlers as $handler) {
-                if (empty($handler['methods']['POST']) || !isset($handler['permission_callback'])) {
-                    continue;
-                }
-                $permission = call_user_func($handler['permission_callback'], $request);
-                if (is_wp_error($permission)) {
-                    return new WP_Error('etchwp_mcp_etch_denied', 'Etch denied page persistence for this user.');
-                }
-                return $permission === false || $permission === null ?
-                    new WP_Error('etchwp_mcp_etch_denied', 'Etch denied page persistence for this user.') : null;
-            }
-        }
-        return new WP_Error('etchwp_mcp_route_missing', 'The Etch block persistence route is unavailable.');
+        return self::permission($request);
     }
 
     /** Check the installed native route callback without invoking its write handler. */
     public static function permission(WP_REST_Request $request): ?WP_Error
     {
         foreach (rest_get_server()->get_routes() as $pattern => $handlers) {
-            if (!preg_match('@^' . $pattern . '$@i', $request->get_route())) {
+            if (!preg_match('@^' . $pattern . '$@i', $request->get_route(), $matches)) {
                 continue;
             }
             foreach ($handlers as $handler) {
                 if (empty($handler['methods'][$request->get_method()]) || !isset($handler['permission_callback'])) {
                     continue;
                 }
+                $request->set_url_params(array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY));
+                $request->set_attributes($handler);
                 $allowed = call_user_func($handler['permission_callback'], $request);
                 return is_wp_error($allowed) || $allowed === false || $allowed === null ?
-                    new WP_Error('etchwp_mcp_etch_denied', 'Etch denied native style persistence for this user.') : null;
+                    new WP_Error('etchwp_mcp_etch_denied', 'Etch denied the native request for this user.') : null;
             }
         }
         return new WP_Error('etchwp_mcp_route_missing', 'The required native Etch persistence route is unavailable.');

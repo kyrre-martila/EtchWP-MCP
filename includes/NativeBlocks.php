@@ -50,8 +50,8 @@ final class NativeBlocks
         }
         if ($name === 'etch/raw-html') {
             $html = $attrs['content'] ?? '';
-            if (array_diff(array_keys($attrs), ['content', 'unsafe']) || ($attrs['unsafe'] ?? '') !== '' || !is_string($html) || strlen($html) > 65536 || str_contains($html, '<!--') || (current_user_can('unfiltered_html') ? wp_kses($html, array_merge(wp_kses_allowed_html('post'), ['iframe' => ['src' => true, 'title' => true, 'width' => true, 'height' => true, 'loading' => true, 'allowfullscreen' => true, 'referrerpolicy' => true, 'class' => true, 'style' => true]]), ['https']) !== $html && wp_kses_post($html) !== $html : wp_kses_post($html) !== $html) || preg_match('/\[[a-zA-Z_][^]]*\]/', $html)) {
-                throw new InvalidArgumentException('Raw HTML requires bounded safe HTML without unsafe flags, shortcodes or embedded blocks.');
+            if (array_diff(array_keys($attrs), ['content', 'unsafe']) || ($attrs['unsafe'] ?? '') !== '' || !is_string($html) || strlen($html) > 65536 || str_contains($html, '<!--') || (current_user_can('unfiltered_html') ? wp_kses($html, array_merge(wp_kses_allowed_html('post'), ['iframe' => ['src' => true, 'title' => true, 'width' => true, 'height' => true, 'loading' => true, 'allowfullscreen' => true, 'referrerpolicy' => true, 'class' => true, 'style' => true]]), ['https']) !== $html && wp_kses_post($html) !== $html : wp_kses_post($html) !== $html)) {
+                throw new InvalidArgumentException('Raw HTML requires bounded safe HTML without unsafe flags or embedded blocks.');
             }
             return;
         }
@@ -60,7 +60,12 @@ final class NativeBlocks
             return;
         }
         if (in_array($name, ['etch/loop', 'etch/condition', 'etch/dynamic-image'], true)) {
-            DynamicPolicy::block($name, $attrs);
+            if ($name === 'etch/dynamic-image') {
+                BlockEditor::validateElement($attrs + ['tag' => 'img']);
+            }
+            if (isset($attrs['loopParams']) && !is_array($attrs['loopParams'])) {
+                throw new InvalidArgumentException('Native loop parameters must be an object.');
+            }
             return;
         }
         if ($name === 'core/post-content') {
@@ -85,25 +90,6 @@ final class NativeBlocks
             throw new InvalidArgumentException('Component reference is missing or unauthorized.');
         }
         self::safeValue($attrs['attributes'] ?? []);
-        $definitions = get_post_meta($ref, 'etch_component_properties', true) ?: [];
-        $keys = self::instanceKeys($definitions);
-        if (!is_array($attrs['attributes'] ?? []) || array_diff(array_keys($attrs['attributes'] ?? []), $keys)) {
-            throw new InvalidArgumentException('Component instance properties must exist in its definition.');
-        }
-    }
-
-    private static function instanceKeys(array $definitions, int $depth = 0): array
-    {
-        if ($depth > 16 || count($definitions) > 100 || strlen(wp_json_encode($definitions)) > 65536) {
-            throw new InvalidArgumentException('Native component property nesting exceeds its bound.');
-        }
-        $keys = array_column($definitions, 'key');
-        foreach ($definitions as $definition) {
-            if (($definition['type']['primitive'] ?? '') === 'string' && ($definition['type']['specialized'] ?? '') === 'condition') {
-                $keys = array_merge($keys, self::instanceKeys($definition['properties'] ?? [], $depth + 1));
-            }
-        }
-        return $keys;
     }
 
     public static function safeValue(mixed $value, int $depth = 0): void
@@ -116,10 +102,6 @@ final class NativeBlocks
             if (wp_kses_post($value) !== $value || preg_match('/(?:javascript|vbscript|data|file):|<\/?script\b/i', $inspection)) {
                 throw new InvalidArgumentException('Unsafe component property value.');
             }
-            $safe = self::text($value);
-            if (preg_match('/\[[a-zA-Z_][^]]*\]/', $safe)) {
-                throw new InvalidArgumentException('Unsupported expression or shortcode in component value.');
-            }
         } elseif (is_array($value)) {
             foreach ($value as $item) {
                 self::safeValue($item, $depth + 1);
@@ -127,11 +109,6 @@ final class NativeBlocks
         } elseif (!is_null($value) && !is_bool($value) && !is_int($value) && !is_float($value)) {
             throw new InvalidArgumentException('Properties must be bounded JSON values.');
         }
-    }
-
-    public static function text(string $value): string
-    {
-        return DynamicPolicy::text($value);
     }
 
     public static function properties(array $properties, int $depth = 0): void

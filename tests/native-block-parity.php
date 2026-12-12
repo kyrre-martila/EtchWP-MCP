@@ -22,7 +22,7 @@ $saved = $edit->execute(['id' => $page['id'], 'expected_revision' => $page['revi
 settingsCheck(!is_wp_error($saved), 'Native dynamic-element and safe raw-HTML blocks persist through page editing');
 $html = do_blocks(get_post($page['id'])->post_content);
 settingsCheck(str_contains($html, 'Native dynamic element') && str_contains($html, '<strong>Native safe raw HTML</strong>'), 'Licensed native renderers render new block families');
-foreach ([['content' => '<script>alert(1)</script>'], ['content' => '<img src="https://example.com/image.png" onerror="alert(1)">'], ['content' => '[arbitrary_shortcode]'], ['content' => '<!-- wp:html -->'], ['content' => '<strong>Unsafe flag</strong>', 'unsafe' => 'true']] as $attrs) {
+foreach ([['content' => '<script>alert(1)</script>'], ['content' => '<img src="https://example.com/image.png" onerror="alert(1)">'], ['content' => '<!-- wp:html -->'], ['content' => '<strong>Unsafe flag</strong>', 'unsafe' => 'true']] as $attrs) {
     $denied = $edit->execute(['id' => $page['id'], 'expected_revision' => $saved['revision'], 'operations' => [['op' => 'replace', 'blocks' => [$block('etch/raw-html', $attrs)]]]]);
     settingsCheck(is_wp_error($denied), 'Unsafe raw HTML authoring is rejected before native persistence');
 }

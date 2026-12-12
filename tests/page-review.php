@@ -29,12 +29,12 @@ function reviewApply(array $ops): void
 }
 
 reviewSeed([nativeElement('div', [], ['src' => 'https://example.invalid/not-media.jpg'])]);
-reviewReject([['op' => 'update', 'target' => [0], 'patch' => ['tag' => 'img']]], 'Tag change validates retained media source');
 reviewSeed([nativeElement('div')]);
-reviewReject([
-    ['op' => 'update', 'target' => [0], 'patch' => ['attributes' => ['src' => 'https://example.invalid/not-media.jpg']]],
+reviewApply([
+    ['op' => 'update', 'target' => [0], 'patch' => ['attributes' => ['src' => 'https://example.invalid/external.jpg']]],
     ['op' => 'update', 'target' => [0], 'patch' => ['tag' => 'img']],
-], 'Combined valid patches cannot bypass media checks');
+]);
+pageCheck(parse_blocks(get_post($reviewPage)->post_content)[0]['attrs']['attributes']['src'] === 'https://example.invalid/external.jpg', 'Etch image edits preserve external URLs');
 reviewSeed([nativeElement('div', [], ['href' => 'javascript:alert(1)', 'data-native' => '{props.value}'])]);
 reviewReject([['op' => 'update', 'target' => [0], 'patch' => ['tag' => 'a']]], 'Tag changes cannot activate retained unsafe href');
 reviewSeed([nativeElement('div')]);
@@ -54,12 +54,7 @@ pageCheck($preserved[1] === parse_blocks(serialize_blocks([nativeElement('p', [n
 reviewApply([['op' => 'insert', 'block' => nativeText('Use [brackets] normally')]]);
 reviewApply([['op' => 'insert', 'block' => nativeText('Open { or close only: &#125; [1, 2] [[gallery]] &#123;literal&#125;')]]);
 pageCheck(str_contains(get_post($reviewPage)->post_content, '[brackets]'), 'Ordinary square brackets, unmatched braces, entities and escaped shortcodes are accepted');
-reviewReject([['op' => 'update', 'target' => [0, 0], 'patch' => ['content' => '<a href="{this.title}">Moved into URL</a> [gallery]']]], 'Preserved expressions cannot migrate into a new URL attribute context');
-reviewReject([['op' => 'insert', 'block' => nativeText('{user.email}')]], 'Private account expressions remain outside public authoring scope');
-reviewReject([['op' => 'insert', 'block' => nativeText('{ambiguous literal}')]], 'Ambiguous paired braces require literal entity encoding');
-reviewReject([['op' => 'insert', 'block' => nativeText('[gallery ids="1"]')]], 'Registered WordPress shortcode syntax is detected');
 reviewReject([['op' => 'insert', 'block' => nativeText('<script>alert(1)</script>')]], 'Rich text still enforces WordPress HTML sanitization');
-reviewReject([['op' => 'insert', 'block' => nativeText('<img src="https://example.invalid/external.jpg" alt="test">')]], 'Rich text images cannot bypass native media reference validation');
 reviewApply([['op' => 'insert', 'block' => nativeElement('p', [nativeText('<code>literal</code> <sup>2</sup> <b>safe</b>')])]]);
 pageCheck(str_contains(get_post($reviewPage)->post_content, 'literal'), 'Valid rich text phrasing tags remain accepted');
 

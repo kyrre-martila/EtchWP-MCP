@@ -16,7 +16,7 @@ final class DynamicAbilities
         foreach (['inspect-dynamic', 'manage-dynamic'] as $name) {
             $read = $name === 'inspect-dynamic';
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
-                'description' => $read ? 'Discover example native expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for native query results, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
+                'description' => $read ? 'Discover example native expression sources; mode condition emits a canonical condition/conditionString pair from a structured condition. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for native query results, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
                 'input_schema' => ['type' => 'object', 'properties' => [
                     'mode' => ['type' => 'string', 'enum' => ['catalogue', 'condition', 'presets', 'preview', 'main-preview', 'legacy', 'usage', 'snapshots', 'raw']],
                     'condition' => ['type' => 'object'], 'source_post_type' => ['type' => 'string', 'maxLength' => 20], 'slug' => ['type' => 'string', 'maxLength' => 200], 'query_args' => ['type' => 'object'],
@@ -47,7 +47,7 @@ final class DynamicAbilities
 
     public static function canRead(): bool
     {
-        return EtchGateway::permission(new WP_REST_Request('GET', '/etch-api/loops')) === null;
+        return is_user_logged_in();
     }
 
     public static function canWrite(): bool
@@ -59,11 +59,24 @@ final class DynamicAbilities
     {
         wp_cache_delete('etch_loops', 'options');
         wp_cache_delete('alloptions', 'options');
-        $response = rest_do_request(new WP_REST_Request('GET', '/etch-api/loops'));
-        if (is_wp_error($response) || $response->is_error()) {
-            throw new InvalidArgumentException('Native loop collection is unavailable or denied.');
+        return (array) NativeResource::request('GET', '/etch-api/loops');
+    }
+
+    private static function previewRoutes(): array
+    {
+        $routes = [];
+        foreach (rest_get_server()->get_routes() as $route => $handlers) {
+            if (!preg_match('~^/etch-api/queries/([a-zA-Z0-9_-]+)$~D', $route, $matches)) {
+                continue;
+            }
+            foreach ($handlers as $handler) {
+                if (!empty($handler['methods']['GET']) && ($handler['args']['query_args']['type'] ?? null) === 'string' && empty($handler['args']['slug']['required'])) {
+                    $routes[$matches[1]] = $route;
+                    break;
+                }
+            }
         }
-        return (array) $response->get_data();
+        return $routes;
     }
 
     public static function inspect(mixed $input): array|WP_Error
@@ -75,25 +88,26 @@ final class DynamicAbilities
             }
             $mode = $input['mode'] ?? 'catalogue';
             if ($mode === 'condition') {
-                return DynamicPolicy::conditionPair($input['condition'] ?? [], $input['source_post_type'] ?? '');
+                return ConditionFormat::pair($input['condition'] ?? []);
             }
             if ($mode === 'main-preview') {
                 return self::mainPreview($input);
             }
             if ($mode === 'catalogue') {
                 return ['post_types' => NativeResource::request('GET', '/etch-api/post-types'),
+                    'preview_types' => array_keys(self::previewRoutes()),
                     'loop_types' => ['wp-query', 'wp-terms', 'main-query', 'json', 'wp-users', 'woo-products'],
                     'paths' => ['this.title', 'this.permalink.full', 'this.image.url', 'item.title', 'item.meta.FIELD', 'props.heading', 'site.name'],
                     'note' => 'Examples are not an authoring allowlist. Etch interprets native expressions and query definitions.'];
+            }
+            if ($mode === 'legacy') {
+                return ['legacy' => NativeResource::request('GET', '/etch-api/queries'),
+                    'migration' => 'Etch migrates this legacy collection into etch_loops.'];
             }
             $state = self::state();
             $revision = StyleAbilities::fingerprint($state);
             if (isset($input['expected_revision']) && !hash_equals($revision, $input['expected_revision'])) {
                 return self::conflict($revision);
-            }
-            if ($mode === 'legacy') {
-                $response = rest_do_request(new WP_REST_Request('GET', '/etch-api/queries'));
-                return ['legacy' => is_wp_error($response) || $response->is_error() ? null : $response->get_data(), 'migration' => 'Etch migrates this legacy collection into etch_loops. Author new query presets in loops; do not create parallel legacy state.'];
             }
             if ($mode === 'snapshots') {
                 $items = [];
@@ -121,13 +135,14 @@ final class DynamicAbilities
                     throw new InvalidArgumentException('Preview requires a preset id.');
                 }
                 $type = $preset['config']['type'] ?? '';
-                if (!in_array($type, ['wp-query', 'wp-terms', 'wp-users', 'woo-products'], true)) {
-                    throw new InvalidArgumentException('Use main-preview for main queries or inspect the JSON preset directly.');
+                $route = self::previewRoutes()[$type] ?? null;
+                if ($route === null) {
+                    throw new InvalidArgumentException('There is no installed preset preview route for this query type. Use main-preview for a template context.');
                 }
-                $data = NativeResource::request('GET', '/etch-api/queries/' . $type, [
-                    'query_args' => wp_json_encode($preset['config']['args'] ?? []),
+                $data = NativeResource::request('GET', $route, [
+                    'query_args' => wp_json_encode($input['query_args'] ?? $preset['config']['args'] ?? []),
                 ]);
-                return ['revision' => $revision, 'native' => $data];
+                return ['preset_revision' => $revision] + NativeResource::document($data, $input);
             }
             $selected = $id === null ? $state : [$id => $state[$id]];
             if (isset($input['search'])) {
@@ -144,6 +159,8 @@ final class DynamicAbilities
             }
             $bytes = wp_json_encode((object) $selected);
             return ['revision' => $revision, 'mode' => 'raw', 'encoding' => 'base64', 'content' => base64_encode(substr($bytes, ($page - 1) * 32768, 32768)), 'page' => $page, 'offset_bytes' => ($page - 1) * 32768, 'has_more' => strlen($bytes) > $page * 32768, 'sha256' => hash('sha256', $bytes)];
+        } catch (NativeRevisionConflict $error) {
+            return self::conflict($error->revision);
         } catch (InvalidArgumentException | \TypeError $error) {
             return new WP_Error('etchwp_mcp_dynamic_read', $error->getMessage());
         }
@@ -257,9 +274,6 @@ final class DynamicAbilities
                     $target = $op === 'duplicate' ? ($operation['new_id'] ?? '') : $id;
                     if ($op === 'duplicate' && (!preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $target) || isset($after[$target]))) {
                         throw new InvalidArgumentException('Duplicate preset needs an unused new_id.');
-                    }
-                    if (array_diff(array_keys($operation['fields'] ?? []), ['name', 'key', 'global', 'config'])) {
-                        throw new InvalidArgumentException('Only native preset authoring fields are accepted.');
                     }
                     $after[$target] = array_replace($op === 'create' ? [] : $after[$id], $operation['fields'] ?? []);
                 }

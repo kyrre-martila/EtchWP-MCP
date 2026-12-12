@@ -41,12 +41,12 @@ final class LibraryAbilities
 
     public static function canRead(): bool
     {
-        return ReadAbilities::canRead();
+        return is_user_logged_in();
     }
 
     public static function canWrite(): bool
     {
-        return StyleAbilities::canWrite() && current_user_can('edit_theme_options');
+        return is_user_logged_in();
     }
 
     private static function post(string $kind, int $id): \WP_Post
@@ -85,10 +85,14 @@ final class LibraryAbilities
             if (!self::canRead()) {
                 throw new InvalidArgumentException('Library read denied.');
             }
-            if (($input['mode'] ?? '') === 'usage' && !self::canWrite()) {
+            if (($input['mode'] ?? '') === 'usage' && !StyleAbilities::canWrite()) {
                 throw new InvalidArgumentException('Cross-content library usage requires native global permissions.');
             }
             $kind = $input['kind'];
+            $route = '/etch-api/' . $kind . (isset($input['id']) ? '/' . $input['id'] : '');
+            if ($error = EtchGateway::permission(new WP_REST_Request('GET', $route))) {
+                return $error;
+            }
             $page = $input['page'] ?? 1;
             if (!isset($input['id'])) {
                 $query = new \WP_Query(['post_type' => $kind === 'components' ? 'wp_block' : 'wp_template', 'post_status' => ['publish', 'draft', 'private', 'trash'],
@@ -196,12 +200,27 @@ final class LibraryAbilities
         return $found;
     }
 
+    private static function sourceType(string $slug): string
+    {
+        if ($slug === 'page' || str_starts_with($slug, 'page-')) {
+            return 'page';
+        }
+        $types = get_post_types([], 'names');
+        usort($types, static fn($a, $b): int => strlen($b) <=> strlen($a));
+        foreach ($types as $type) {
+            if ($slug === 'single-' . $type || str_starts_with($slug, 'single-' . $type . '-')) {
+                return $type;
+            }
+        }
+        return '';
+    }
+
     private static function hierarchyEffect(string $slug): ?array
     {
         if (!preg_match('/\A(?:index|front-page|home|singular|single(?:-.+)?|page(?:-.+)?|archive(?:-.+)?|author(?:-.+)?|date|search|404|attachment(?:-.+)?|taxonomy(?:-.+)?|category(?:-.+)?|tag(?:-.+)?)\z/', $slug)) {
             return null;
         }
-        $source = DynamicPolicy::sourceType($slug);
+        $source = self::sourceType($slug);
         if (str_starts_with($slug, 'archive-') && post_type_exists(substr($slug, 8))) {
             $source = substr($slug, 8);
         }
@@ -349,18 +368,6 @@ final class LibraryAbilities
                 throw new InvalidArgumentException('Native HTML filtering would change this library content; save refused.');
             }
             if (!$deleting) {
-                DynamicPolicy::document($blocks, $kind === 'templates' ? DynamicPolicy::sourceType($fields['slug'] ?? $restoreSlug ?? $post->post_name ?? '') : '');
-                if ($kind === 'components') {
-                    DynamicPolicy::propertyValues($fields['properties'] ?? ($before['properties'] ?? []), [], '');
-                }
-                if ($kind === 'templates' && $post) {
-                    foreach (self::usage($kind, $post->ID) as $use) {
-                        if (($use['certainty'] ?? '') === 'confirmed') {
-                            $consumer = get_post($use['post_id']);
-                            DynamicPolicy::document($blocks, in_array($consumer->post_type, ['wp_block', 'wp_template', 'wp_template_part'], true) ? '' : $consumer->post_type);
-                        }
-                    }
-                }
                 NativeBlocks::graph($blocks, $action === 'duplicate' ? 0 : ($post->ID ?? 0));
             }
             if (isset($fields['properties'])) {
@@ -371,6 +378,36 @@ final class LibraryAbilities
             }
             if ($kind === 'components' && ($action === 'create' || $action === 'duplicate') && !isset($fields['key'])) {
                 throw new InvalidArgumentException('Creating a component requires a key.');
+            }
+            if (($deleting || $untrash) && !current_user_can('delete_post', $post->ID)) {
+                throw new InvalidArgumentException('Native object deletion denied.');
+            }
+            if ($deleting && empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run'])) {
+                throw new InvalidArgumentException('Permanent deletion requires acknowledge_permanent_deletion:true.');
+            }
+            $method = $deleting ? 'DELETE' : (($action === 'create' || $action === 'duplicate') ? 'POST' : 'PUT');
+            $route = '/etch-api/' . $kind . ($method === 'POST' ? '' : '/' . $post->ID);
+            if ($method === 'POST') {
+                $type = get_post_type_object($kind === 'components' ? 'wp_block' : 'wp_template');
+                if (!$type || !current_user_can($type->cap->create_posts) || !current_user_can($type->cap->publish_posts)) {
+                    throw new InvalidArgumentException('WordPress denied creation of a published library record.');
+                }
+            }
+            $request = new WP_REST_Request($method, $route);
+            $request->set_url_params(['id' => (string) ($post->ID ?? 0)]);
+            $payload = $kind === 'components' ? $fields : ['post_title' => $fields['name'] ?? ($post->post_title ?? 'New template')];
+            if ($kind === 'templates') {
+                if (isset($fields['blocks'])) {
+                    $payload['post_content'] = wp_slash(serialize_blocks($blocks));
+                }
+                if (isset($fields['slug'])) {
+                    $payload['post_name'] = $fields['slug'];
+                }
+            }
+            $request->set_header('Content-Type', 'application/json');
+            $request->set_body(wp_json_encode($payload));
+            if ($error = EtchGateway::permission($request)) {
+                return $error;
             }
             $effects = [];
             $protectReferences = $post && $action !== 'duplicate' && ((isset($fields['key']) && $fields['key'] !== $before['key']) || $deleting || isset($fields['properties']) && $fields['properties'] !== $before['properties'] || isset($fields['slug']) && $fields['slug'] !== $before['slug']);
@@ -389,30 +426,6 @@ final class LibraryAbilities
                 if ($effects && empty($input['acknowledge_hierarchy_effect']) && empty($input['dry_run'])) {
                     return new WP_Error('etchwp_mcp_template_hierarchy_effect', 'Inspect potential hierarchy consumers and set acknowledge_hierarchy_effect:true to proceed.', ['effects' => $effects]);
                 }
-            }
-            if (($deleting || $untrash) && !current_user_can('delete_post', $post->ID)) {
-                throw new InvalidArgumentException('Native object deletion denied.');
-            }
-            if ($deleting && empty($input['acknowledge_permanent_deletion']) && empty($input['dry_run'])) {
-                throw new InvalidArgumentException('Permanent deletion requires acknowledge_permanent_deletion:true.');
-            }
-            $method = $deleting ? 'DELETE' : (($action === 'create' || $action === 'duplicate') ? 'POST' : 'PUT');
-            $route = '/etch-api/' . $kind . ($method === 'POST' ? '' : '/' . $post->ID);
-            $request = new WP_REST_Request($method, $route);
-            $request->set_url_params(['id' => (string) ($post->ID ?? 0)]);
-            $payload = $kind === 'components' ? $fields : ['post_title' => $fields['name'] ?? ($post->post_title ?? 'New template')];
-            if ($kind === 'templates') {
-                if (isset($fields['blocks'])) {
-                    $payload['post_content'] = wp_slash(serialize_blocks($blocks));
-                }
-                if (isset($fields['slug'])) {
-                    $payload['post_name'] = $fields['slug'];
-                }
-            }
-            $request->set_header('Content-Type', 'application/json');
-            $request->set_body(wp_json_encode($payload));
-            if ($error = EtchGateway::permission($request)) {
-                return $error;
             }
             if (!empty($input['dry_run'])) {
                 return ['dry_run' => true, 'changed' => false, 'summary' => $action, 'revision' => $post ? self::revision($kind, $post->ID) : null, 'effects' => $effects, 'requires_permanent_deletion_acknowledgement' => $deleting && empty($input['acknowledge_permanent_deletion']), 'requires_hierarchy_acknowledgement' => (bool) $effects && empty($input['acknowledge_hierarchy_effect'])];
@@ -504,7 +517,6 @@ final class LibraryAbilities
             if (ScriptPolicy::effectiveInventory($templateBlocks)) {
                 ScriptPolicy::requirePermission();
             }
-            DynamicPolicy::document($templateBlocks, $page->post_type);
         }
         $previous = get_post_meta($page->ID, '_wp_page_template', true);
         $slug = $input['action'] === 'unassign' ? 'default' : $template->post_name;

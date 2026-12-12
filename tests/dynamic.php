@@ -38,16 +38,17 @@ if (is_wp_error($saved)) {
 }
 dynamicCheck(get_option('etch_loops')['club-teams'] === $preset, 'Query preset persists through native loop collection route');
 $preview = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'preview', 'id' => 'club-teams']);
-dynamicCheck(!is_wp_error($preview) && count($preview['items']) === 1, 'Native safe query preview excludes private posts');
+dynamicCheck(!is_wp_error($preview) && count($preview['document']['data']) === 1, 'Native safe query preview excludes private posts');
 $blocks = [dynamicBlock('etch/loop', ['loopId' => 'club-teams', 'itemId' => 'team', 'indexId' => 'teamIndex'], [
     dynamicBlock('etch/element', ['tag' => 'a', 'attributes' => ['href' => '{team.permalink.full}']], [dynamicBlock('etch/text', ['content' => '{team.title}: {team.meta.team_level}'])]),
 ])];
 $page = wp_get_ability('etchwp-mcp/manage-page')->execute(['action' => 'create', 'fields' => ['title' => 'Club teams page']]);
-$edited = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $page['revision'], 'operations' => [['op' => 'replace', 'blocks' => $blocks]]]);
+$pageId = $page['id'];
+$edited = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $pageId, 'expected_revision' => $page['revision'], 'operations' => [['op' => 'replace', 'blocks' => $blocks]]]);
 if (is_wp_error($edited)) {
     throw new RuntimeException($edited->get_error_message());
 }
-$html = do_blocks(get_post($page['id'])->post_content);
+$html = do_blocks(get_post($pageId)->post_content);
 dynamicCheck(str_contains($html, 'First team') && str_contains($html, 'Senior') && !str_contains($html, 'Private team'), 'Native frontend loop resolves public CPT text, registered metadata and links');
 $delete = dynamicWrite([['op' => 'delete', 'id' => 'club-teams']]);
 dynamicCheck(is_wp_error($delete), 'Referenced loop presets cannot be deleted');
@@ -64,7 +65,7 @@ dynamicCheck(!is_wp_error($deleted), 'Unused query preset deletion persists');
 $restored = dynamicWrite([['op' => 'restore', 'snapshot_id' => $deleted['snapshot_id']]]);
 dynamicCheck(!is_wp_error($restored) && isset(get_option('etch_loops')['club-teams-copy']), 'Native loop recovery restores prior collection state');
 $catalogue = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'catalogue']);
-dynamicCheck(in_array('club_team', array_column($catalogue['post_types'], 'name'), true), 'Catalogue discovers public CPTs and REST field contracts');
+dynamicCheck(in_array('club_team', array_column($catalogue['post_types'], 'name'), true), 'Catalogue returns Etch post-type discovery');
 $filtered = $preset;
 $filtered['config']['args']['meta_query'] = [['key' => 'team_level', 'value' => 'Senior', 'compare' => '=']];
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $filtered]])), 'Public registered custom-field filters persist natively');
@@ -88,7 +89,7 @@ $sponsorPreset['key'] = 'clubSponsors';
 $sponsorPreset['config']['args']['post_type'] = 'club_sponsor';
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'club-sponsors', 'fields' => $sponsorPreset]])), 'Public CPT without single routes supports internal loops');
 $sponsorPreview = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'preview', 'id' => 'club-sponsors']);
-dynamicCheck(!is_wp_error($sponsorPreview) && count($sponsorPreview['items']) === 1, 'Internal loop excludes private and password-protected sponsors');
+dynamicCheck(!is_wp_error($sponsorPreview) && count($sponsorPreview['document']['data']) === 1, 'Internal loop excludes private and password-protected sponsors');
 $sponsorBlocks = [dynamicBlock('etch/loop', ['loopId' => 'club-sponsors', 'itemId' => 'sponsor'], [dynamicBlock('etch/text', ['content' => '{sponsor.title}'])])];
 $sponsorHtml = do_blocks(serialize_blocks($sponsorBlocks));
 dynamicCheck(str_contains($sponsorHtml, 'Visible sponsor') && !str_contains($sponsorHtml, 'Private sponsor') && !str_contains($sponsorHtml, 'Protected sponsor'), 'Native internal loop renders only public unprotected sponsors');
@@ -101,7 +102,6 @@ $urlBlocks = [dynamicBlock('etch/loop', ['loopId' => 'club-teams', 'itemId' => '
 update_post_meta($team, 'team_url', 'https://example.org/sponsor');
 $urlEditor = new \EtchWpMcp\BlockEditor('');
 $urlEditor->apply([['op' => 'replace', 'blocks' => $urlBlocks]]);
-\EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page');
 $urlContent = $urlEditor->content();
 dynamicCheck(str_contains(do_blocks($urlContent), 'href="https://example.org/sponsor"'), 'Registered public URL metadata renders through native Etch');
 update_post_meta($team, 'team_url', 'javascript:alert(1)');
@@ -116,15 +116,12 @@ dynamicCheck(!is_wp_error($editorId), 'Regression editor account created');
 $adminId = get_current_user_id();
 $largePreset = $preset;
 $largePreset['config']['args']['posts_per_page'] = 51;
-\EtchWpMcp\DynamicPolicy::preset($largePreset);
-\EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page');
-dynamicCheck(true, 'Authorized Etch author accepts custom metadata and larger query pages');
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $largePreset]], true)), 'Etch accepts larger query pages');
+update_post_meta($team, 'unregistered_url', 'https://example.org/unregistered');
+$unregistered = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $pageId, 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'replace', 'blocks' => $urlBlocks]]]);
+dynamicCheck(!is_wp_error($unregistered) && str_contains(do_blocks(get_post($pageId)->post_content), 'https://example.org/unregistered'), 'Etch renders unregistered URL metadata saved through MCP');
 wp_set_current_user($editorId);
 try {
-    \EtchWpMcp\DynamicPolicy::expression('person.displayName');
-    \EtchWpMcp\DynamicPolicy::expression('this.meta._bil_team_spond', 'club_team');
-    \EtchWpMcp\DynamicPolicy::expression('this.meta.bil_team_coaches.unserializePHP()', 'club_team');
-    dynamicCheck(true, 'Expression syntax does not depend on WordPress role');
     $nativePermission = \EtchWpMcp\EtchGateway::permission(new WP_REST_Request('PUT', '/etch-api/loops')) === null;
     dynamicCheck(\EtchWpMcp\DynamicAbilities::canWrite() === $nativePermission, 'Loop authoring follows native route permission');
 } finally {
@@ -142,8 +139,11 @@ dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-use
 $userPreset['config']['args'] = ['include' => [1], 'number' => 1];
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]])), 'Native user query persists');
 $userBlocks = [dynamicBlock('etch/loop', ['loopId' => 'selected-users', 'itemId' => 'person'], [dynamicBlock('etch/text', ['content' => 'Selected user: {person.id}'])])];
-\EtchWpMcp\DynamicPolicy::expression('person.displayName');
-\EtchWpMcp\DynamicPolicy::expression('this.meta._bil_team_spond', 'club_team');
-\EtchWpMcp\DynamicPolicy::expression('this.meta.bil_team_coaches.unserializePHP()', 'club_team');
 $userHtml = do_blocks(serialize_blocks($userBlocks));
 dynamicCheck(str_contains($userHtml, 'Selected user: 1'), 'Native user query renders selected user ID');
+
+$userRequest = new WP_REST_Request('GET', '/etch-api/queries/wp-users');
+$userRequest->set_query_params(['query_args' => wp_json_encode($userPreset['config']['args'])]);
+$nativeUsers = rest_do_request($userRequest);
+$mcpUsers = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'preview', 'id' => 'selected-users']);
+dynamicCheck(!$nativeUsers->is_error() && !is_wp_error($mcpUsers) && wp_json_encode($nativeUsers->get_data()) === wp_json_encode($mcpUsers['document']), 'User query preview matches the authenticated native Etch user query');

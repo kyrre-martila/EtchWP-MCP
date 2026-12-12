@@ -127,10 +127,6 @@ final class CoreBlocks
                 throw new InvalidArgumentException('Native core content chunks must be strings or child placeholders.');
             }
         }
-        // Static core markup does not acquire Etch expression or shortcode execution semantics.
-        if (preg_match('/\[[a-zA-Z_][^]]*\]/', $html)) {
-            throw new InvalidArgumentException('Core presentation markup must not introduce executable shortcode candidates.');
-        }
     }
 
     public static function catalogue(): array

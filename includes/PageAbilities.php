@@ -115,8 +115,7 @@ final class PageAbilities
             return false;
         }
         $post = get_post($id);
-        return $post && $post->post_type === 'page' && ReadAbilities::canRead() &&
-            current_user_can('edit_post', $post->ID) && current_user_can('read_post', $post->ID);
+        return $post && $post->post_type === 'page' && is_user_logged_in() && current_user_can('edit_post', $post->ID);
     }
 
     public static function canManage(mixed $input): bool
@@ -125,14 +124,14 @@ final class PageAbilities
         if (($input['action'] ?? '') === 'create') {
             return is_user_logged_in() && current_user_can('edit_pages');
         }
-        return self::canInspect($input) && current_user_can('edit_pages') &&
+        return self::canInspect($input) &&
             (!in_array($input['action'] ?? '', ['trash', 'restore'], true) || current_user_can('delete_post', $input['id'])) &&
             (($input['action'] ?? '') !== 'duplicate' || current_user_can('edit_pages'));
     }
 
     public static function canEdit(mixed $input): bool
     {
-        return self::canInspect($input) && current_user_can('edit_pages');
+        return self::canInspect($input);
     }
 
     public static function fingerprint(WP_Post $post): string
@@ -288,7 +287,6 @@ final class PageAbilities
             $editor = new BlockEditor($post->post_content);
             $summary = $editor->apply($input['operations']);
             $content = $editor->content();
-            DynamicPolicy::document(parse_blocks($content), $post->post_type, $post->post_content);
             if ($error = self::sanitizeContent($content)) {
                 return $error;
             }
@@ -396,7 +394,6 @@ final class PageAbilities
                 if ((in_array($action, ['duplicate', 'restore_revision', 'restore'], true) || in_array($status, ['publish', 'private', 'future'], true)) && ScriptPolicy::effectiveInventory($lifecycleBlocks)) {
                     ScriptPolicy::requirePermission();
                 }
-                DynamicPolicy::document($lifecycleBlocks, 'page');
                 $templateSlug = get_post_meta($post->ID, '_wp_page_template', true);
                 if ($templateSlug && $templateSlug !== 'default') {
                     $template = get_block_template(get_stylesheet() . '//' . $templateSlug, 'wp_template');
@@ -405,11 +402,10 @@ final class PageAbilities
                         if (ScriptPolicy::effectiveInventory($templateBlocks)) {
                             ScriptPolicy::requirePermission();
                         }
-                        DynamicPolicy::document($templateBlocks, 'page');
                     }
                 }
             } catch (InvalidArgumentException | \TypeError $error) {
-                return new WP_Error('etchwp_mcp_dynamic_context', 'Page lifecycle dynamic validation failed: ' . $error->getMessage());
+                return new WP_Error('etchwp_mcp_dynamic_context', 'Page lifecycle script validation failed: ' . $error->getMessage());
             }
         }
         if ($action === 'restore' && $post->post_status !== 'trash') {
