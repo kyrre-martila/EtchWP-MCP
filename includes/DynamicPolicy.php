@@ -91,11 +91,18 @@ final class DynamicPolicy
         $parser = \Etch\Blocks\Global\Utilities\ModifierParser::class;
         $processor = \Etch\Blocks\Global\Utilities\DynamicContentProcessor::class;
         if (current_user_can('edit_posts') && current_user_can('manage_options') && is_callable([$registry, 'has_modifier']) && is_callable([$parser, 'split_args']) && is_callable([$processor, 'infer_literal'])) {
-            if ($method === 'applyData' || !$registry::has_modifier($method)) {
+            // Decoding can reintroduce markup after validation; applyData evaluates additional expressions.
+            if (in_array($method, ['applyData', 'htmlDecode'], true) || !$registry::has_modifier($method)) {
+                return false;
+            }
+            if (in_array($method, ['truncateChars', 'truncateWords'], true) && (!ctype_digit($args) || (int) $args < 1 || (int) $args > 1000)) {
+                return false;
+            }
+            if (in_array($method, ['round', 'numberFormat'], true) && $args !== '' && (!ctype_digit($args) || (int) $args > 6)) {
                 return false;
             }
             foreach ($parser::split_args($args) as $argument) {
-                if (!($processor::infer_literal(trim($argument))['resolved'] ?? false)) {
+                if ((is_numeric(trim($argument)) && !is_finite((float) trim($argument))) || !($processor::infer_literal(trim($argument))['resolved'] ?? false)) {
                     return false;
                 }
             }
