@@ -111,10 +111,28 @@ $urlHtml = do_blocks($urlContent);
 $processor = new WP_HTML_Tag_Processor($urlHtml);
 dynamicCheck($processor->next_tag('A') && $processor->get_attribute('onclick') === null, 'Native renderer escapes injected attribute delimiters');
 $urlBlocks[0]['innerBlocks'][0]['attrs']['attributes']['href'] = '{team.meta.unregistered_url}';
+$editorId = wp_insert_user(['user_login' => 'dynamic-policy-editor', 'user_pass' => wp_generate_password(), 'role' => 'editor']);
+dynamicCheck(!is_wp_error($editorId), 'Regression editor account created');
+$adminId = get_current_user_id();
+$largePreset = $preset;
+$largePreset['config']['args']['posts_per_page'] = 51;
+\EtchWpMcp\DynamicPolicy::preset($largePreset);
+\EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page');
+dynamicCheck(true, 'Authorized Etch author accepts custom metadata and larger query pages');
+wp_set_current_user($editorId);
 try {
-    \EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page');
-    dynamicCheck(false, 'Unregistered URL metadata must be refused');
-} catch (InvalidArgumentException $error) {
-    dynamicCheck(true, 'URL metadata remains subject to public source policy');
+    foreach ([
+        static fn() => \EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page'),
+        static fn() => \EtchWpMcp\DynamicPolicy::preset($largePreset),
+    ] as $validate) {
+        try {
+            $validate();
+            dynamicCheck(false, 'Editor must not acquire advanced authoring permissions');
+        } catch (InvalidArgumentException $error) {
+            dynamicCheck(true, 'Editor remains subject to restricted dynamic policy');
+        }
+    }
+} finally {
+    wp_set_current_user($adminId);
 }
 echo "Completed licensed dynamic phase\n";
