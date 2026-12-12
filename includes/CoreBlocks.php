@@ -60,8 +60,8 @@ final class CoreBlocks
         if ($name === 'core/query' && ($attrs['query'] ?? null) !== ['inherit' => true]) {
             throw new InvalidArgumentException('Only inherited main queries are supported; query must contain inherit: true only.');
         }
-        if ($name === 'core/query' && !empty($attrs['enhancedPagination'])) {
-            throw new InvalidArgumentException('Enhanced pagination is not supported; use native full-page navigation.');
+        if ($name === 'core/query' && !empty($attrs['enhancedPagination']) && !(current_user_can('edit_posts') && current_user_can('manage_options'))) {
+            throw new InvalidArgumentException('Enhanced pagination requires native Etch authoring permissions.');
         }
         if (!empty($attrs['metadata']['bindings'])) {
             throw new InvalidArgumentException('Core block bindings need a verified public source policy; use native Etch dynamic blocks.');
