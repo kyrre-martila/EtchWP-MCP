@@ -152,4 +152,21 @@ $coreBoundMutation = wp_get_ability('etchwp-mcp/manage-content')->execute(['acti
 coreCheck(is_wp_error($coreBoundMutation) && get_post($coreBoundPost)->post_title === 'Existing binding fixture', 'Already persisted bindings cannot bypass source policy during content reuse');
 wp_delete_post($coreBoundPost, true); // Remove the deliberately unsafe fixture before unrelated recovery phases.
 
+$shortcodeCalls = 0;
+add_shortcode('mcp_regression', static function ($attrs, $content = '') use (&$shortcodeCalls): string {
+    ++$shortcodeCalls;
+    return esc_html($attrs['label'] ?? '') . ':' . esc_html($content);
+});
+try {
+    $shortcodeMarkup = '<!-- wp:shortcode -->[mcp_regression label="Club"]News[/mcp_regression]<!-- /wp:shortcode -->';
+    $shortcodeEditor = new \EtchWpMcp\BlockEditor('');
+    $shortcodeEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($shortcodeMarkup)]]);
+    coreCheck($shortcodeCalls === 0, 'Shortcode authoring does not execute provider callbacks');
+    coreCheck(str_contains(do_blocks($shortcodeEditor->content()), 'Club:News') && $shortcodeCalls === 1, 'Native shortcode renderer handles provider attributes and enclosing content');
+    $shortcodeEditor->apply([['op' => 'replace', 'blocks' => parse_blocks('<!-- wp:shortcode -->[mcp_future_provider arbitrary="value"]<!-- /wp:shortcode -->')]]);
+    coreCheck(str_contains($shortcodeEditor->content(), '[mcp_future_provider arbitrary="value"]'), 'Unregistered shortcode syntax is preserved for future providers');
+} finally {
+    remove_shortcode('mcp_regression');
+}
+
 echo 'Completed native core block phase' . PHP_EOL;
