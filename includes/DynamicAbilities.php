@@ -16,7 +16,7 @@ final class DynamicAbilities
         foreach (['inspect-dynamic', 'manage-dynamic'] as $name) {
             $read = $name === 'inspect-dynamic';
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
-                'description' => $read ? 'Discover public expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for bounded public queries, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New public queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
+                'description' => $read ? 'Discover public expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for bounded public queries, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
                 'input_schema' => ['type' => 'object', 'properties' => [
                     'mode' => ['type' => 'string', 'enum' => ['catalogue', 'condition', 'presets', 'preview', 'main-preview', 'legacy', 'usage', 'snapshots', 'raw']],
                     'condition' => ['type' => 'object'], 'source_post_type' => ['type' => 'string', 'maxLength' => 20], 'slug' => ['type' => 'string', 'maxLength' => 200], 'query_args' => ['type' => 'object'],
@@ -84,12 +84,12 @@ final class DynamicAbilities
 
     public static function canRead(): bool
     {
-        return ReadAbilities::canRead();
+        return EtchGateway::permission(new WP_REST_Request('GET', '/etch-api/loops')) === null;
     }
 
     public static function canWrite(): bool
     {
-        return StyleAbilities::canWrite();
+        return EtchGateway::permission(new WP_REST_Request('PUT', '/etch-api/loops')) === null;
     }
 
     private static function state(): array
@@ -333,25 +333,14 @@ final class DynamicAbilities
                 }
                 $keys[$record['key'] ?? ''] = true;
                 if (!isset($before[$id]) || $before[$id] !== $record) {
-                    DynamicPolicy::preset($record);
+                    if (!is_string($record['name'] ?? null) || !is_string($record['key'] ?? null) || !is_array($record['config'] ?? null)) {
+                        throw new InvalidArgumentException('Native loop presets need name, key and config.');
+                    }
                 }
             }
             foreach ($before as $id => $record) {
                 if ((!isset($after[$id]) || $after[$id]['key'] !== $record['key']) && self::usage((string) $id, $record['key'])) {
                     throw new InvalidArgumentException('Preset has saved references; migrate consumers before deletion/key change.');
-                }
-            }
-            foreach ($before as $id => $record) {
-                if (isset($after[$id]) && $after[$id] !== $record) {
-                    foreach (self::usage((string) $id, $record['key']) as $use) {
-                        $consumer = get_post($use['post_id']);
-                        $source = in_array($consumer->post_type, ['wp_block', 'wp_template'], true) ? ($consumer->post_type === 'wp_template' ? DynamicPolicy::sourceType($consumer->post_name) : '') : $consumer->post_type;
-                        if ($consumer->post_type === 'wp_block') {
-                            DynamicPolicy::propertyValues(get_post_meta($consumer->ID, 'etch_component_properties', true) ?: [], [], '', [], $after);
-                        }
-                        $budget = null;
-                        DynamicPolicy::document(parse_blocks($consumer->post_content), $source, '', [], 0, $budget, $after);
-                    }
                 }
             }
             if (count($after) > 1000 || strlen(wp_json_encode($after)) > 1048576) {

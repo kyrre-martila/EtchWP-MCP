@@ -53,10 +53,10 @@ $delete = dynamicWrite([['op' => 'delete', 'id' => 'club-teams']]);
 dynamicCheck(is_wp_error($delete), 'Referenced loop presets cannot be deleted');
 $unsafe = $preset;
 $unsafe['config']['args']['post_status'] = 'private';
-dynamicCheck(is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $unsafe]])), 'Private query configurations are refused');
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $unsafe]], true)), 'Native private query configuration can be authored without publishing it');
 $unsafe['config']['args']['post_status'] = 'publish';
 $unsafe['config']['args']['meta_key'] = '_private';
-dynamicCheck(is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $unsafe]])), 'Unregistered protected metadata filters are refused');
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-teams', 'fields' => $unsafe]], true)), 'Native protected metadata query filter can be authored');
 $copy = dynamicWrite([['op' => 'duplicate', 'id' => 'club-teams', 'new_id' => 'club-teams-copy', 'fields' => ['key' => 'clubTeamsCopy']]]);
 dynamicCheck(!is_wp_error($copy), 'Native query presets duplicate with distinct IDs and keys');
 $deleted = dynamicWrite([['op' => 'delete', 'id' => 'club-teams-copy']]);
@@ -93,7 +93,7 @@ $sponsorBlocks = [dynamicBlock('etch/loop', ['loopId' => 'club-sponsors', 'itemI
 $sponsorHtml = do_blocks(serialize_blocks($sponsorBlocks));
 dynamicCheck(str_contains($sponsorHtml, 'Visible sponsor') && !str_contains($sponsorHtml, 'Private sponsor') && !str_contains($sponsorHtml, 'Protected sponsor'), 'Native internal loop renders only public unprotected sponsors');
 $sponsorPreset['config']['args']['post_type'] = 'club_internal';
-dynamicCheck(is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-sponsors', 'fields' => $sponsorPreset]])), 'Non-public CPTs remain refused');
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'update', 'id' => 'club-sponsors', 'fields' => $sponsorPreset]], true)), 'Native non-public CPT query configuration can be authored');
 register_post_meta('club_team', 'team_url', ['single' => true, 'type' => 'string', 'show_in_rest' => true]);
 $urlBlocks = [dynamicBlock('etch/loop', ['loopId' => 'club-teams', 'itemId' => 'team'], [
     dynamicBlock('etch/element', ['tag' => 'a', 'attributes' => ['href' => '{team.meta.team_url}']], [dynamicBlock('etch/text', ['content' => 'Sponsor link'])]),
