@@ -46,72 +46,6 @@ final class DynamicPolicy
             if ($literalCore) {
                 CoreBlocks::verifyRenderer($block['blockName']);
             }
-            // These native presentation renderers do not evaluate Etch expressions. Bindings remain separately guarded.
-            if (!$literalCore) {
-                $expressionAttrs = $attrs;
-                if (($block['blockName'] ?? '') === 'etch/condition') {
-                    unset($expressionAttrs['condition'], $expressionAttrs['conditionString']); // Native operands distinguish literal values from source paths.
-                }
-                self::values($expressionAttrs, $postType, $aliases);
-            }
-            // Loop parameters and targets resolve in the PARENT scope, before the item exists.
-            if (!$literalCore && preg_match('/\{\s*[a-zA-Z_]\w*\s*\./', $block['innerHTML'] ?? '')) {
-                self::values($block['innerHTML'], $postType, $aliases);
-            }
-            foreach ($attrs['loopParams'] ?? [] as $key => $value) {
-                if (!preg_match('/\A\$[a-zA-Z_]\w*\z/', (string) $key)) {
-                    throw new InvalidArgumentException('Loop parameter keys require a $ prefix; bare keys can replace native literal security fields.');
-                }
-                if (!is_string($value)) {
-                    continue;
-                }
-                $path = trim($value);
-                if (preg_match('/\A(?:\x27[^\x27]*\x27|"[^"]*")\z/', $path)) {
-                    continue; // Complete native string literal, not an executable fallback chain.
-                }
-                // Public paths may use the same verified pure literal modifiers as dynamic text.
-                if (preg_match('/\A[a-zA-Z_]\w*\./', $path)) {
-                    self::path($path, $postType, $aliases);
-                    continue;
-                }
-                if (preg_match('/[{}()\[\]?&|]/', $path)) {
-                    throw new InvalidArgumentException('Unverified native loop parameter expression.');
-                }
-                if (preg_match('/\A[a-zA-Z_]\w*\s*\./', $path)) {
-                    self::path($path, $postType, $aliases);
-                } elseif (array_key_exists($path, $aliases) || in_array($path, ['this', 'props', 'site', 'user', 'options', 'request', 'url', 'global', 'archive', 'term', 'taxonomy', 'environment', 'auth', 'wp'], true)) {
-                    throw new InvalidArgumentException('Whole dynamic source objects cannot be passed as query parameters. Select a validated public field.');
-                }
-            }
-            if (!empty($attrs['target'])) {
-                self::path($attrs['target'], $postType, $aliases);
-            }
-            if (isset($attrs['condition'])) {
-                self::conditionPaths($attrs['condition'], $postType, $aliases);
-            }
-            if (!empty($attrs['conditionString']) && (($block['blockName'] ?? '') !== 'etch/condition' || !is_string($attrs['conditionString']) || !ConditionFormat::matches($attrs['conditionString'], $attrs['condition'] ?? []))) {
-                throw new InvalidArgumentException('conditionString must match its verified canonical structured condition. Inspect dynamic mode condition to generate the pair.');
-            }
-            $scope = $aliases;
-            if (($block['blockName'] ?? '') === 'etch/loop') {
-                $item = $attrs['itemId'] ?? 'item';
-                $index = $attrs['indexId'] ?? null;
-                if (in_array($item, ['this', 'props', 'site', 'user', 'options', 'url'], true) || $index !== null && ($index === $item || in_array($index, ['this', 'props', 'site', 'user', 'options', 'url'], true))) {
-                    throw new InvalidArgumentException('Loop aliases cannot shadow native roots or each other.');
-                }
-                $preset = $presets[$attrs['loopId'] ?? ''] ?? null;
-                if (!empty($attrs['loopId']) && !$preset) {
-                    throw new InvalidArgumentException('Loop source context cannot be established.');
-                }
-                if ($preset) {
-                    self::preset($preset);
-                    self::values($preset['config']['data'] ?? [], $postType, $aliases);
-                }
-                $scope[$item] = ($preset['config']['type'] ?? '') === 'wp-query' ? $preset['config']['args']['post_type'] : '';
-                if ($index !== null) {
-                    $scope[$index] = '';
-                }
-            }
             if (in_array($block['blockName'] ?? '', ['core/block', 'core/navigation'], true)) {
                 $pattern = get_post($attrs['ref'] ?? 0);
                 if ($pattern) {
@@ -143,19 +77,13 @@ final class DynamicPolicy
             $type = \WP_Block_Type_Registry::get_instance()->get_registered($block['blockName'] ?? '');
             $changesPost = in_array($block['blockName'] ?? '', ['core/query', 'core/post-template'], true) || array_intersect(array_keys($type->provides_context ?? []), ['postId', 'postType']);
             // Slot content otherwise retains the parent's native source context.
-            self::document($block['innerBlocks'] ?? [], $changesPost ? '' : $postType, '', $scope, $depth + 1, $budget, $presets);
+            self::document($block['innerBlocks'] ?? [], $changesPost ? '' : $postType, '', $aliases, $depth + 1, $budget, $presets);
         }
     }
 
     private static function path(string $expression, string $postType, array $aliases): void
     {
-        $root = explode('.', $expression)[0];
-        if (!in_array($root, ['this', 'props', 'site'], true) && !array_key_exists($root, $aliases)) {
-            throw new InvalidArgumentException('Dynamic root is not defined in this source scope.');
-        }
-        $source = $root === 'this' ? $postType : ($aliases[$root] ?? '');
-        // null is only for preliminary syntax checks; empty means an unknown runtime source.
-        self::expression($expression, $source);
+        self::expression($expression);
     }
 
     public static function values(mixed $value, string $postType, array $aliases = [], int $depth = 0): void
@@ -200,42 +128,8 @@ final class DynamicPolicy
             if (!is_array($definition) || !is_string($definition['key'] ?? null) || !is_array($definition['type'] ?? null) || isset($definition['properties']) && !is_array($definition['properties'])) {
                 throw new InvalidArgumentException('Native component property definition cannot be verified.');
             }
-            // Native renderer resolves defaults even when the instance overrides them.
-            self::values($definition['default'] ?? null, $postType, $aliases);
-            if (($definition['type']['primitive'] ?? '') === 'string' && ($definition['type']['specialized'] ?? '') === 'array') {
-                foreach ([$definition['default'] ?? null, $attributes[$definition['key']] ?? null] as $value) {
-                    if ($value === null || $value === '' || is_array($value)) {
-                        continue;
-                    }
-                    $preset = $presets[$value] ?? null;
-                    foreach ($presets as $candidate) {
-                        if (($candidate['key'] ?? null) === $value) {
-                            $preset = $candidate;
-                        }
-                    }
-                    if (!$preset) {
-                        throw new InvalidArgumentException('Loop property source must be a verified literal native preset or literal array.');
-                    }
-                    self::preset($preset);
-                }
-            }
             if (isset($definition['properties'])) {
-                $specialized = $definition['type']['specialized'] ?? '';
-                // Native groups/repeaters resolve children against their local values, not the outer map.
-                if (($definition['type']['primitive'] ?? '') === 'object' && $specialized === 'group' || ($definition['type']['primitive'] ?? '') === 'array' && $specialized === 'repeater') {
-                    $localValues = [$definition['default'] ?? [], $attributes[$definition['key']] ?? []];
-                    foreach ($localValues as $local) {
-                        if (!is_array($local)) {
-                            throw new InvalidArgumentException('Use structured native group/repeater values so nested sources can be verified.');
-                        }
-                        $rows = $specialized === 'repeater' ? $local : [$local];
-                        foreach ($rows ?: [[]] as $row) {
-                            self::propertyValues($definition['properties'], is_array($row) ? $row : [], $postType, $aliases, $presets, $depth + 1, $budget);
-                        }
-                    }
-                } else {
-                    self::propertyValues($definition['properties'], $attributes, $postType, $aliases, $presets, $depth + 1, $budget);
-                }
+                self::propertyValues($definition['properties'], [], $postType, $aliases, $presets, $depth + 1, $budget);
             }
         }
     }
@@ -262,11 +156,6 @@ final class DynamicPolicy
             return false;
         }
         self::expression($match[1]);
-        // Native Etch guards script URLs and escapes attributes at render time.
-        // Document validation still checks metadata registration and source scope.
-        if (in_array($key, ['src', 'href'], true) && !preg_match('/\A(?:this|[a-zA-Z_][a-zA-Z0-9_]*)\.(?:permalink\.(?:full|relative)|featuredImage|thumbnail|image\.url|meta\.[a-zA-Z0-9_]+)\z/', $match[1])) {
-            throw new InvalidArgumentException('Dynamic URLs require public permalink, image or registered metadata paths.');
-        }
         return true;
     }
 
@@ -289,55 +178,15 @@ final class DynamicPolicy
             }
             return;
         }
-        if (array_diff(array_keys($attrs), ['target', 'itemId', 'indexId', 'loopId', 'loopParams'])) {
-            throw new InvalidArgumentException('Unsupported loop block attributes.');
+        if (isset($attrs['loopParams']) && !is_array($attrs['loopParams'])) {
+            throw new InvalidArgumentException('Native loop parameters must be an object.');
         }
-        foreach (['itemId', 'indexId'] as $key) {
-            if (isset($attrs[$key]) && !preg_match('/\A[a-zA-Z][a-zA-Z0-9_]*\z/', $attrs[$key])) {
-                throw new InvalidArgumentException('Loop context keys must be identifiers.');
-            }
-        }
-        if (!empty($attrs['loopId'])) {
-            $preset = get_option('etch_loops', [])[$attrs['loopId']] ?? null;
-            if (!$preset) {
-                throw new InvalidArgumentException('Unknown native loopId.');
-            }
-            self::preset($preset);
-            if (($preset['config']['type'] ?? '') === 'main-query' && array_filter($attrs['loopParams'] ?? [], static fn($value, $key): bool => !in_array(ltrim((string) $key, '$'), ['count', 'orderby', 'order', 'offset'], true) || !is_scalar($value), ARRAY_FILTER_USE_BOTH)) {
-                throw new InvalidArgumentException('Main-query parameters are limited to literal native paging/sorting keys.');
-            }
-            if (!empty($attrs['target'])) {
-                throw new InvalidArgumentException('Preset loops use explicit loopId; target modifiers are outside the safe subset.');
-            }
-        } else {
-            self::expression($attrs['target'] ?? '');
-        }
-        foreach ($attrs['loopParams'] ?? [] as $key => $value) {
-            if (is_string($value) && str_contains($value, '{')) {
-                throw new InvalidArgumentException('Native loopParams use raw expression paths, not brace-interpolated templates.');
-            }
-            if (is_string($value) && preg_match('/\A[a-zA-Z_]\w*\./', $value)) {
-                self::expression($value);
-            }
-            if (!preg_match('/\A\$[a-zA-Z_]\w*\z/', (string) $key)) {
-                throw new InvalidArgumentException('Native loop parameter names require a $ prefix.');
-            }
-            if (($preset['config']['type'] ?? '') === 'main-query') {
-                $key = ltrim((string) $key, '$');
-                if ($key === 'count' && (!is_int($value) || $value < 1 || $value > (current_user_can('edit_posts') && current_user_can('manage_options') ? 500 : 50)) || $key === 'offset' && (!is_int($value) || $value < 0 || $value > 10000) || $key === 'order' && !in_array($value, ['ASC', 'DESC'], true) || $key === 'orderby' && !in_array($value, ['date', 'title', 'modified', 'ID', 'menu_order'], true)) {
-                    throw new InvalidArgumentException('Unsafe main-query paging/sorting parameter.');
-                }
-            }
-        }
-        NativeBlocks::safeValue($attrs['loopParams'] ?? []);
+
     }
 
     public static function conditionPair(array $condition, string $postType = ''): array
     {
-        self::conditionPaths($condition, $postType, []);
-        $pair = ConditionFormat::pair($condition);
-        self::conditionPaths($pair['condition'], $postType, []);
-        return $pair;
+        return ConditionFormat::pair($condition);
     }
 
     private static function conditionLiteral(string $value): bool
