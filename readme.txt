@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.4.3
+Stable tag: 1.5.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,11 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 1.5.0 =
+* Add native archive authoring, inherited queries and pagination controls.
+* Support native shortcode blocks and expanded Etch dynamic authoring for administrators.
+* Add reading and permalink settings management and regression coverage.
 
 = 1.4.3 =
 * Allow dynamic URL attributes from registered public metadata using native Etch rendering.
