@@ -16,7 +16,7 @@ final class DynamicAbilities
         foreach (['inspect-dynamic', 'manage-dynamic'] as $name) {
             $read = $name === 'inspect-dynamic';
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
-                'description' => $read ? 'Discover example native expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for bounded public queries, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
+                'description' => $read ? 'Discover example native expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for native query results, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
                 'input_schema' => ['type' => 'object', 'properties' => [
                     'mode' => ['type' => 'string', 'enum' => ['catalogue', 'condition', 'presets', 'preview', 'main-preview', 'legacy', 'usage', 'snapshots', 'raw']],
                     'condition' => ['type' => 'object'], 'source_post_type' => ['type' => 'string', 'maxLength' => 20], 'slug' => ['type' => 'string', 'maxLength' => 200], 'query_args' => ['type' => 'object'],
@@ -35,51 +35,14 @@ final class DynamicAbilities
 
     private static function mainPreview(array $input): array
     {
-        $slug = $input['slug'] ?? '';
-        $types = ['post'];
-        if (str_starts_with($slug, 'archive-')) {
-            $type = substr($slug, 8);
-            if (!get_post_type_object($type)?->public) {
-                throw new InvalidArgumentException('Archive preview requires a registered public post type.');
-            }
-            $types = [$type];
-        } elseif (str_starts_with($slug, 'taxonomy-')) {
-            $taxonomy = get_taxonomy(substr($slug, 9));
-            if (!$taxonomy || !$taxonomy->public) {
-                throw new InvalidArgumentException('Taxonomy preview requires a registered public taxonomy.');
-            }
-            $types = array_values(array_filter($taxonomy->object_type, static fn($type): bool => (bool) get_post_type_object($type)?->public));
-        } elseif (!in_array($slug, ['home', 'index', 'search'], true)) {
-            throw new InvalidArgumentException('Choose native home/index/search, archive-TYPE or taxonomy-TAXONOMY preview.');
-        }
-        if (!$types) {
-            throw new InvalidArgumentException('No public post types are associated with this preview.');
-        }
-        $args = $input['query_args'] ?? [];
-        if (array_diff(array_keys($args), ['posts_per_page', 'paged', 'orderby', 'order', 's']) || isset($args['s']) && (!is_string($args['s']) || strlen($args['s']) > 200)) {
-            throw new InvalidArgumentException('Main preview permits bounded paging/sorting and search only.');
-        }
-        $policyArgs = array_diff_key($args, ['s' => true]);
-        DynamicPolicy::preset(['name' => 'Native main preview', 'key' => 'nativeMainPreview', 'config' => ['type' => 'main-query', 'args' => $policyArgs]]);
-        $args += ['posts_per_page' => 10, 'paged' => 1];
-        if ($args['posts_per_page'] > 20) {
-            throw new InvalidArgumentException('Main query preview is limited to 20 records per page.');
-        }
-        $native = NativeResource::request('GET', '/etch-api/queries/main-query-preview', ['slug' => $slug, 'query_args' => wp_json_encode($args + ['post_type' => $types, 'post_status' => 'publish', 'has_password' => false])]);
-        $items = [];
-        foreach ($native['data'] ?? [] as $record) {
-            $id = (int) ($record['main']['ID'] ?? $record['id'] ?? 0);
-            $post = get_post($id);
-            if (!$post || $post->post_status !== 'publish' || $post->post_password !== '' || !in_array($post->post_type, $types, true) || !current_user_can('read_post', $id)) {
-                continue;
-            }
-            $items[] = ['id' => $id, 'title' => $post->post_title, 'type' => $post->post_type, 'slug' => $post->post_name, 'permalink' => get_permalink($id)];
-        }
-        $state = ['items' => $items, 'total' => $native['total'] ?? 0, 'pages' => $native['pages'] ?? 0, 'source' => 'Native Etch template-slug query preview; current public post projection.'];
+        $native = NativeResource::request('GET', '/etch-api/queries/main-query-preview', [
+            'slug' => $input['slug'] ?? '',
+            'query_args' => wp_json_encode($input['query_args'] ?? []),
+        ]);
         if (isset($input['expected_revision'])) {
-            NativeResource::expect($state, $input);
+            NativeResource::expect($native, $input);
         }
-        return NativeResource::document($state, $input);
+        return NativeResource::document($native, $input);
     }
 
     public static function canRead(): bool
@@ -118,21 +81,10 @@ final class DynamicAbilities
                 return self::mainPreview($input);
             }
             if ($mode === 'catalogue') {
-                $types = [];
-                foreach (get_post_types([], 'objects') as $type) {
-                    if (!current_user_can($type->cap->edit_posts)) {
-                        continue;
-                    }
-                    $fields = [];
-                    foreach (get_registered_meta_keys('post', $type->name) as $key => $definition) {
-                        $fields[$key] = $definition['type'] ?? 'string';
-                    }
-                    $types[] = ['name' => $type->name, 'fields' => $fields];
-                }
-                return ['post_types' => $types, 'taxonomies' => array_values(get_taxonomies()),
-                    'loop_types' => ['wp-query', 'wp-terms', 'main-query', 'json', 'wp-users'],
+                return ['post_types' => NativeResource::request('GET', '/etch-api/post-types'),
+                    'loop_types' => ['wp-query', 'wp-terms', 'main-query', 'json', 'wp-users', 'woo-products'],
                     'paths' => ['this.title', 'this.permalink.full', 'this.image.url', 'item.title', 'item.meta.FIELD', 'props.heading', 'site.name'],
-                    'limits' => 'Examples are not an authoring allowlist. Etch interprets native expressions and query definitions. MCP preview is a separate bounded public-data projection.'];
+                    'note' => 'Examples are not an authoring allowlist. Etch interprets native expressions and query definitions.'];
             }
             $state = self::state();
             $revision = StyleAbilities::fingerprint($state);
@@ -168,29 +120,14 @@ final class DynamicAbilities
                 if (!$preset) {
                     throw new InvalidArgumentException('Preview requires a preset id.');
                 }
-                DynamicPolicy::preset($preset);
-                $type = $preset['config']['type'];
-                if (!in_array($type, ['wp-query', 'wp-terms'], true)) {
-                    throw new InvalidArgumentException('Preview supports bounded native post/term queries. Main-query requires actual frontend context; JSON is directly inspectable.');
+                $type = $preset['config']['type'] ?? '';
+                if (!in_array($type, ['wp-query', 'wp-terms', 'wp-users', 'woo-products'], true)) {
+                    throw new InvalidArgumentException('Use main-preview for main queries or inspect the JSON preset directly.');
                 }
-                $request = new WP_REST_Request('GET', '/etch-api/queries/' . $type);
-                $request->set_query_params(['query_args' => wp_json_encode($preset['config']['args'])]);
-                $response = rest_do_request($request);
-                if (is_wp_error($response) || $response->is_error()) {
-                    throw new InvalidArgumentException('Native query preview failed or was denied.');
-                }
-                $data = $response->get_data();
-                $items = [];
-                foreach (array_slice($data['data'] ?? $data['posts'] ?? $data['terms'] ?? [], 0, 50) as $record) {
-                    if ($type === 'wp-query') {
-                        $post = get_post($record['id'] ?? 0);
-                        if (!$post || $post->post_status !== 'publish' || $post->post_password !== '' || !current_user_can('read_post', $post->ID)) {
-                            continue;
-                        }
-                    }
-                    $items[] = array_intersect_key($record, array_flip(['id', 'term_id', 'title', 'name', 'slug', 'permalink']));
-                }
-                return ['revision' => $revision, 'items' => $items, 'empty' => !$items, 'total' => $data['totalPosts'] ?? $data['total'] ?? count($items)];
+                $data = NativeResource::request('GET', '/etch-api/queries/' . $type, [
+                    'query_args' => wp_json_encode($preset['config']['args'] ?? []),
+                ]);
+                return ['revision' => $revision, 'native' => $data];
             }
             $selected = $id === null ? $state : [$id => $state[$id]];
             if (isset($input['search'])) {
