@@ -91,35 +91,17 @@ final class CoreBlocks
         return preg_replace('@(<(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b[^>]*?)\s*/?>@i', '$1>', $html);
     }
 
-    /** Only explicitly reviewed provider syntax; never invoke a shortcode during validation. */
+    /** Store native shortcode content without invoking provider callbacks. */
     private static function shortcode(array $block): void
     {
         $html = $block['innerHTML'];
-        if ($block['attrs'] || $block['innerBlocks'] || !is_string($html) || $block['innerContent'] !== [$html] || strlen($html) > 512) {
-            throw new InvalidArgumentException('Shortcode blocks require a single static shortcode and no attributes or children.');
+        if ($block['innerBlocks'] || !is_string($html) || $block['innerContent'] !== [$html] || strlen($html) > 131072 || str_contains($html, '<!--')) {
+            throw new InvalidArgumentException('Shortcode blocks require bounded native leaf content without hidden block comments.');
         }
-        $text = trim($html);
-        // Restrict the grammar before using WordPress parsing: no nested tags,
-        // duplicate attributes, enclosing content, expressions or arbitrary strings.
-        if (!preg_match('/\A\[contact-form-7[ \t]+id="([1-9][0-9]{0,9})"[ \t]*\/?\]\z/', $text, $match)) {
-            throw new InvalidArgumentException('Only contact-form-7 with a numeric id attribute is approved.');
-        }
-        global $shortcode_tags;
-        $tag = 'contact-form-7';
-        if (!shortcode_exists($tag) || ($shortcode_tags[$tag] ?? null) !== 'wpcf7_contact_form_tag_func' || !function_exists('wpcf7_contact_form_tag_func') || !defined('WPCF7_PLUGIN_DIR')) {
-            throw new InvalidArgumentException('The approved Contact Form 7 provider is not installed or its callback was replaced.');
-        }
-        $reflection = new \ReflectionFunction('wpcf7_contact_form_tag_func');
-        $expected = realpath(WPCF7_PLUGIN_DIR . '/includes/contact-form-functions.php');
-        if (!$expected || realpath((string) $reflection->getFileName()) !== $expected) {
-            throw new InvalidArgumentException('Contact Form 7 callback ownership cannot be verified.');
-        }
-        if (!preg_match('/\A' . get_shortcode_regex([$tag]) . '\z/s', $text, $parts) || shortcode_parse_atts($parts[3]) !== ['id' => $match[1]]) {
-            throw new InvalidArgumentException('Invalid native shortcode syntax.');
-        }
-        $post = get_post((int) $match[1]);
-        if (!$post || $post->post_type !== 'wpcf7_contact_form' || !current_user_can('read_post', $post->ID)) {
-            throw new InvalidArgumentException('Shortcode requires a readable Contact Form 7 form.');
+        // Match the native editor's HTML capability boundary. Shortcode names,
+        // attributes and enclosing content belong to WordPress and the provider.
+        if (!current_user_can('unfiltered_html') && wp_kses_post($html) !== $html) {
+            throw new InvalidArgumentException('Shortcode content must respect WordPress HTML permissions.');
         }
     }
 
@@ -162,6 +144,6 @@ final class CoreBlocks
                 $items[] = ['name' => 'core/' . $name, 'unavailable' => $error->getMessage()];
             }
         }
-        return ['items' => $items, 'scope' => 'Verified installed core presentation blocks. Serialized parsed HTML is required; bindings and arbitrary provider callbacks are excluded. Shortcode authoring is limited to explicitly approved provider syntax. Native Etch blocks use the authoring guide.'];
+        return ['items' => $items, 'scope' => 'Verified installed core presentation blocks. Serialized parsed HTML is required; bindings and arbitrary provider callbacks are excluded. Native shortcode blocks preserve provider syntax subject to WordPress HTML permissions. Native Etch blocks use the authoring guide.'];
     }
 }
