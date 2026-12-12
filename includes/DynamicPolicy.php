@@ -499,6 +499,13 @@ final class DynamicPolicy
             NativeBlocks::safeValue($config['data']);
             return;
         }
+        if ($type === 'wp-users') {
+            if (!is_array($config['args'] ?? null)) {
+                throw new InvalidArgumentException('Native user query args must be an object.');
+            }
+            NativeBlocks::safeValue($config['args']);
+            return;
+        }
         if (!in_array($type, ['wp-query', 'wp-terms', 'main-query'], true)) {
             throw new InvalidArgumentException('Public post, term, main-query and JSON loops are supported. User/private query families are not exposed.');
         }
