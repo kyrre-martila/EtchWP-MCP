@@ -508,8 +508,8 @@ final class DynamicPolicy
                 throw new InvalidArgumentException('User loops support explicit inclusion and bounded sorting only.');
             }
             $include = $args['include'] ?? null;
-            if (!(is_string($include) && preg_match('/\A\$[a-zA-Z_]\w*\z/', $include)) && (!is_array($include) || !$include || count($include) > 50 || array_filter($include, static fn($id): bool => !is_int($id) || $id < 1))) {
-                throw new InvalidArgumentException('User loops require positive user IDs or a native parameter.');
+            if (!is_array($include) || !$include || count($include) > 50 || array_filter($include, static fn($id): bool => !is_int($id) || $id < 1)) {
+                throw new InvalidArgumentException('User loops require a nonempty list of positive user IDs; dynamic inclusion requires a verified empty-result guard.');
             }
             if (!is_int($args['number'] ?? null) || $args['number'] < 1 || $args['number'] > 50 || !in_array($args['orderby'] ?? 'include', ['include', 'display_name', 'ID'], true) || !in_array($args['order'] ?? 'ASC', ['ASC', 'DESC'], true)) {
                 throw new InvalidArgumentException('User loops require bounded page size and supported sorting.');
