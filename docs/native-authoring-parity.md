@@ -1,0 +1,13 @@
+# Native authoring parity
+
+Etch 1.9.2 registers authenticated GET routes for post-type discovery, loop presets, query previews and main-query previews. MCP uses the installed REST route callbacks. Preset preview discovery identifies registered Etch collection routes that accept the native string-valued JSON `query_args` parameter. Template previews additionally take a `slug`. WooCommerce availability is checked by Etch when it handles the product query. A listed route signals a discoverable request contract. Its permission callback and live dependencies determine whether it works for the current user.
+
+In Etch 1.9.2 the default route read capability is `edit_posts`. The default write callback checks `edit_posts` and `manage_options`. Query endpoints may return data the corresponding WordPress public REST endpoints project differently. MCP follows the equivalent Etch authoring endpoint for those previews. Etch evaluates expressions, parameters and shortcode providers at render time.
+
+## Safeguards and remaining compatibility gaps
+
+- Etch 1.9.2's block-save route calls `wp_update_post()` and has a site-level write callback. MCP also checks WordPress `edit_post` for the target to preserve object-level authorization. Where raw content is saved through direct APIs, retain native filtering and detect changes that would discard supplied content.
+- Revision fingerprints, MCP's bounded site lease, recovery snapshots and acknowledgement of global or permanent changes protect batch edits and dependent content. The lease coordinates MCP writers. Other writers can still race between the final comparison and the native save.
+- Payload and traversal limits protect request processing, output serialization and recovery storage. Large preview responses use chunking. Component graph checks detect cycles before native rendering. Stored references block destructive loop and library changes until consumers are migrated.
+- The patch editor still has separate HTML, SVG, block and navigation constraints. Etch's storage endpoint accepts raw serialized blocks, so removing a guard requires verifying the corresponding native rendering and sanitization boundary. Script authoring retains its existing opt-in policy. Direct media import retains its outbound network and raster decoding limits.
+- Generic content CRUD uses the registered WordPress REST controller. Non-REST post types, additional native block authoring, library permissions, template-part authoring and broader style, menu and settings parity require separate verification. Explicit public-field declarations govern the optional WordPress REST schema. They have no role in Etch expression authoring.
