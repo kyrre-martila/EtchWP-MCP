@@ -16,7 +16,7 @@ final class DynamicAbilities
         foreach (['inspect-dynamic', 'manage-dynamic'] as $name) {
             $read = $name === 'inspect-dynamic';
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
-                'description' => $read ? 'Discover public expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for bounded public queries, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
+                'description' => $read ? 'Discover example native expression sources; mode condition emits a verified canonical condition/conditionString pair from condition plus optional source_post_type. Mode presets returns structured native query-loop definitions (20/page), optionally select id/search. Use raw for complete Base64 chunks, preview for bounded public queries, usage with id, or snapshots/legacy. Pin expected_revision between pages; see guide.' : 'Batch native loop/query preset lifecycle with collection fingerprints, dry run, reference checks and recovery. New queries use native etch_loops, not legacy etch_queries. See guide for exact schemas.',
                 'input_schema' => ['type' => 'object', 'properties' => [
                     'mode' => ['type' => 'string', 'enum' => ['catalogue', 'condition', 'presets', 'preview', 'main-preview', 'legacy', 'usage', 'snapshots', 'raw']],
                     'condition' => ['type' => 'object'], 'source_post_type' => ['type' => 'string', 'maxLength' => 20], 'slug' => ['type' => 'string', 'maxLength' => 200], 'query_args' => ['type' => 'object'],
@@ -119,19 +119,20 @@ final class DynamicAbilities
             }
             if ($mode === 'catalogue') {
                 $types = [];
-                foreach (get_post_types(['public' => true], 'objects') as $type) {
+                foreach (get_post_types([], 'objects') as $type) {
+                    if (!current_user_can($type->cap->edit_posts)) {
+                        continue;
+                    }
                     $fields = [];
                     foreach (get_registered_meta_keys('post', $type->name) as $key => $definition) {
-                        if (!empty($definition['show_in_rest']) && !is_protected_meta($key, 'post')) {
-                            $fields[$key] = $definition['type'] ?? 'string';
-                        }
+                        $fields[$key] = $definition['type'] ?? 'string';
                     }
                     $types[] = ['name' => $type->name, 'fields' => $fields];
                 }
-                return ['post_types' => $types, 'taxonomies' => array_values(get_taxonomies(['public' => true])),
-                    'loop_types' => ['wp-query', 'wp-terms', 'main-query', 'json', 'wp-users'], 'paths' => ['this.title', 'this.permalink.full', 'this.image.url', 'item.title', 'item.meta.PUBLIC_REGISTERED_FIELD', 'props.heading', 'site.name'],
-                    'modifiers' => ['toUpperCase()', 'toLowerCase()', 'trim()', 'ltrim()', 'rtrim()', 'length()', 'toSlug()', 'toString()', 'toBool()', 'stripTags()', 'htmlEncode()', 'urlEncode()', 'toInt()', 'ceil()', 'floor()', 'round()', 'truncateChars(1..1000)', 'truncateWords(1..1000)', 'dateFormat(quoted literal)'],
-                    'limits' => 'Only public published unprotected post queries; registered REST-exposed metadata; no user/account/option paths, arbitrary calls, PHP or SQL. Current templates/components share these policies.'];
+                return ['post_types' => $types, 'taxonomies' => array_values(get_taxonomies()),
+                    'loop_types' => ['wp-query', 'wp-terms', 'main-query', 'json', 'wp-users'],
+                    'paths' => ['this.title', 'this.permalink.full', 'this.image.url', 'item.title', 'item.meta.FIELD', 'props.heading', 'site.name'],
+                    'limits' => 'Examples are not an authoring allowlist. Etch interprets native expressions and query definitions. MCP preview is a separate bounded public-data projection.'];
             }
             $state = self::state();
             $revision = StyleAbilities::fingerprint($state);
