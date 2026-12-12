@@ -142,3 +142,18 @@ $userPreset = ['name' => 'Selected users', 'key' => 'selectedUsers', 'global' =>
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Administrator can author bounded native user query');
 $userPreset['config']['args']['include'] = [];
 dynamicCheck(is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Empty literal user inclusion is refused');
+
+$userPreset['config']['args']['include'] = '$ids';
+dynamicCheck(is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Unverified dynamic user inclusion is refused');
+$userPreset['config']['args']['include'] = [1];
+$editorId = wp_insert_user(['user_login' => 'user-loop-editor-fixture', 'user_pass' => wp_generate_password(), 'role' => 'editor']);
+wp_set_current_user($editorId);
+try {
+    \EtchWpMcp\DynamicPolicy::preset($userPreset);
+    dynamicCheck(false, 'Editor must not author user queries');
+} catch (InvalidArgumentException $exception) {
+    dynamicCheck(true, 'Editor cannot author native user queries');
+} finally {
+    wp_set_current_user(1);
+    wp_delete_user($editorId);
+}
