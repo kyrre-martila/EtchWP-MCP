@@ -144,3 +144,9 @@ $userPreset['config']['args']['include'] = '$ids';
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Native user query accepts dynamic inclusion');
 $userPreset['config']['args']['number'] = 100;
 dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]], true)), 'Native user query retains native page size');
+
+$userPreset['config']['args'] = ['include' => [1], 'number' => 1];
+dynamicCheck(!is_wp_error(dynamicWrite([['op' => 'create', 'id' => 'selected-users', 'fields' => $userPreset]])), 'Native user query persists');
+$userBlocks = [dynamicBlock('etch/loop', ['loopId' => 'selected-users', 'itemId' => 'person'], [dynamicBlock('etch/text', ['content' => 'Selected user: {person.id}'])])];
+$userHtml = do_blocks(serialize_blocks($userBlocks));
+dynamicCheck(str_contains($userHtml, 'Selected user: 1'), 'Native user query renders selected user ID');
