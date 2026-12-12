@@ -318,7 +318,9 @@ final class BlockEditor
                 throw new InvalidArgumentException('Core blocks require the complete native parsed representation.');
             }
             CoreBlocks::markup($block);
-            self::validateText(wp_kses_post(str_replace(['{', '}'], ['&#123;', '&#125;'], $block['innerHTML'])));
+            if ($block['blockName'] !== 'core/shortcode') {
+                self::validateText(wp_kses_post(str_replace(['{', '}'], ['&#123;', '&#125;'], $block['innerHTML'])));
+            }
             foreach ($block['innerBlocks'] as $child) {
                 self::validateNew($child, $depth + 1);
             }

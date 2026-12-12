@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /** Verified core presentation blocks, not an arbitrary registered-renderer executor. */
 final class CoreBlocks
 {
-    private const TYPES = ['paragraph', 'heading', 'list', 'list-item', 'quote', 'pullquote', 'preformatted', 'code', 'verse', 'spacer', 'separator', 'group', 'columns', 'column', 'buttons', 'button', 'details', 'table', 'media-text', 'cover', 'image', 'gallery', 'audio', 'video', 'query', 'query-pagination', 'query-pagination-previous', 'query-pagination-numbers', 'query-pagination-next'];
+    private const TYPES = ['paragraph', 'heading', 'list', 'list-item', 'quote', 'pullquote', 'preformatted', 'code', 'verse', 'spacer', 'separator', 'group', 'columns', 'column', 'buttons', 'button', 'details', 'table', 'media-text', 'cover', 'image', 'gallery', 'audio', 'video', 'query', 'query-pagination', 'query-pagination-previous', 'query-pagination-numbers', 'query-pagination-next', 'shortcode'];
 
     public static function supports(?string $name): bool
     {
@@ -91,9 +91,45 @@ final class CoreBlocks
         return preg_replace('@(<(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b[^>]*?)\s*/?>@i', '$1>', $html);
     }
 
+    /** Only explicitly reviewed provider syntax; never invoke a shortcode during validation. */
+    private static function shortcode(array $block): void
+    {
+        $html = $block['innerHTML'];
+        if ($block['attrs'] || $block['innerBlocks'] || !is_string($html) || $block['innerContent'] !== [$html] || strlen($html) > 512) {
+            throw new InvalidArgumentException('Shortcode blocks require a single static shortcode and no attributes or children.');
+        }
+        $text = trim($html);
+        // Restrict the grammar before using WordPress parsing: no nested tags,
+        // duplicate attributes, enclosing content, expressions or arbitrary strings.
+        if (!preg_match('/\A\[contact-form-7[ \t]+id="([1-9][0-9]{0,9})"[ \t]*\/?\]\z/', $text, $match)) {
+            throw new InvalidArgumentException('Only contact-form-7 with a numeric id attribute is approved.');
+        }
+        global $shortcode_tags;
+        $tag = 'contact-form-7';
+        if (!shortcode_exists($tag) || ($shortcode_tags[$tag] ?? null) !== 'wpcf7_contact_form_tag_func' || !function_exists('wpcf7_contact_form_tag_func') || !defined('WPCF7_PLUGIN_DIR')) {
+            throw new InvalidArgumentException('The approved Contact Form 7 provider is not installed or its callback was replaced.');
+        }
+        $reflection = new \ReflectionFunction('wpcf7_contact_form_tag_func');
+        $expected = realpath(WPCF7_PLUGIN_DIR . '/includes/contact-form-functions.php');
+        if (!$expected || realpath((string) $reflection->getFileName()) !== $expected) {
+            throw new InvalidArgumentException('Contact Form 7 callback ownership cannot be verified.');
+        }
+        if (!preg_match('/\A' . get_shortcode_regex([$tag]) . '\z/s', $text, $parts) || shortcode_parse_atts($parts[3]) !== ['id' => $match[1]]) {
+            throw new InvalidArgumentException('Invalid native shortcode syntax.');
+        }
+        $post = get_post((int) $match[1]);
+        if (!$post || $post->post_type !== 'wpcf7_contact_form' || !current_user_can('read_post', $post->ID)) {
+            throw new InvalidArgumentException('Shortcode requires a readable Contact Form 7 form.');
+        }
+    }
+
     public static function markup(array $block): void
     {
         self::attributes($block['blockName'], $block['attrs']);
+        if ($block['blockName'] === 'core/shortcode') {
+            self::shortcode($block);
+            return;
+        }
         if (in_array($block['blockName'], ['core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next'], true) && ($block['innerBlocks'] || $block['innerHTML'] !== '')) {
             throw new InvalidArgumentException('Native pagination controls must be empty dynamic leaf blocks.');
         }
@@ -126,6 +162,6 @@ final class CoreBlocks
                 $items[] = ['name' => 'core/' . $name, 'unavailable' => $error->getMessage()];
             }
         }
-        return ['items' => $items, 'scope' => 'Verified installed core presentation blocks. Serialized parsed HTML is required; bindings, executable blocks and arbitrary provider callbacks are excluded. Native Etch blocks use the authoring guide.'];
+        return ['items' => $items, 'scope' => 'Verified installed core presentation blocks. Serialized parsed HTML is required; bindings and arbitrary provider callbacks are excluded. Shortcode authoring is limited to explicitly approved provider syntax. Native Etch blocks use the authoring guide.'];
     }
 }
