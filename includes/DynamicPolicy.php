@@ -25,6 +25,11 @@ final class DynamicPolicy
         if (in_array($root, ['user', 'auth', 'options', 'url', 'wp', 'request', 'global'], true) || str_contains($path, '__') || preg_match('/(?:^|\.)_/', $path)) {
             throw new InvalidArgumentException('Private/global account paths are not supported.');
         }
+        // Native Etch authors may select custom public post fields without a REST registration.
+        // Keep protected paths and global account sources excluded above.
+        if (current_user_can('edit_posts') && current_user_can('manage_options') && str_starts_with($path, 'meta.') && $postType !== null && $postType !== '' && get_post_type_object($postType) && !is_protected_meta(explode('.', $path)[1], 'post')) {
+            return;
+        }
         if ($root === 'props') {
             return;
         }
