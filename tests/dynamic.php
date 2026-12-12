@@ -121,10 +121,11 @@ $largePreset['config']['args']['posts_per_page'] = 51;
 dynamicCheck(true, 'Authorized Etch author accepts custom metadata and larger query pages');
 wp_set_current_user($editorId);
 try {
-    foreach ([
+    $validations = [
         static fn() => \EtchWpMcp\DynamicPolicy::document($urlBlocks, 'page'),
         static fn() => \EtchWpMcp\DynamicPolicy::preset($largePreset),
-    ] as $validate) {
+    ];
+    foreach ($validations as $validate) {
         try {
             $validate();
             dynamicCheck(false, 'Editor must not acquire advanced authoring permissions');
