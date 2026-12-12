@@ -169,4 +169,14 @@ try {
     remove_shortcode('mcp_regression');
 }
 
+$archiveMarkup = '<!-- wp:query {"query":{"inherit":true}} --><div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --><!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-numbers /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination --></div><!-- /wp:query -->';
+$archiveEditor = new \EtchWpMcp\BlockEditor('');
+$archiveEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($archiveMarkup)]]);
+$archiveBlocks = parse_blocks($archiveEditor->content());
+coreCheck($archiveBlocks[0]['attrs']['query']['inherit'] === true, 'Archive query preserves native main query inheritance');
+coreCheck(array_column($archiveBlocks[0]['innerBlocks'][1]['innerBlocks'], 'blockName') === ['core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next'], 'Archive pagination preserves native navigation children');
+$enhancedArchive = str_replace('"query":{"inherit":true}', '"query":{"inherit":true},"enhancedPagination":true', $archiveMarkup);
+$archiveEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($enhancedArchive)]]);
+coreCheck(parse_blocks($archiveEditor->content())[0]['attrs']['enhancedPagination'] === true, 'Administrator can author native enhanced pagination');
+
 echo 'Completed native core block phase' . PHP_EOL;
