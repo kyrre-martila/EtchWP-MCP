@@ -27,7 +27,7 @@ $corePreservationEditor = new \EtchWpMcp\BlockEditor($corePreservation);
 $corePreservationEditor->apply([['op' => 'insert', 'block' => parse_blocks('<!-- wp:paragraph --><p>Added presentation content</p><!-- /wp:paragraph -->')[0]]]);
 coreCheck(str_starts_with($corePreservationEditor->content(), $corePreservation), 'Core presentation validation preserves freeform null-name nodes and unknown native blocks');
 $coreCatalogue = wp_get_ability('etchwp-mcp/inspect-content')->execute(['mode' => 'block-types']);
-coreCheck(!is_wp_error($coreCatalogue) && count($coreCatalogue['items']) === 24 && isset($coreCatalogue['items'][0]['attributes']), 'Existing content ability discovers native schemas for 24 core presentation blocks');
+coreCheck(!is_wp_error($coreCatalogue) && count($coreCatalogue['items']) === 30 && isset($coreCatalogue['items'][0]['attributes']), 'Existing content ability discovers native schemas for 30 core presentation blocks');
 $coreCases = [
     'paragraph' => '<p>Club news</p>',
     'heading' => '<h2 class="wp-block-heading">Club heading</h2>',
@@ -162,14 +162,14 @@ try {
     $shortcodeEditor = new \EtchWpMcp\BlockEditor('');
     $shortcodeEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($shortcodeMarkup)]]);
     coreCheck($shortcodeCalls === 0, 'Shortcode authoring does not execute provider callbacks');
-    coreCheck(str_contains(do_blocks($shortcodeEditor->content()), 'Club:News') && $shortcodeCalls === 1, 'Native shortcode renderer handles provider attributes and enclosing content');
+    coreCheck(str_contains(apply_filters('the_content', $shortcodeEditor->content()), 'Club:News') && $shortcodeCalls === 1, 'Native shortcode renderer handles provider attributes and enclosing content');
     $shortcodeEditor->apply([['op' => 'replace', 'blocks' => parse_blocks('<!-- wp:shortcode -->[mcp_future_provider arbitrary="value"]<!-- /wp:shortcode -->')]]);
     coreCheck(str_contains($shortcodeEditor->content(), '[mcp_future_provider arbitrary="value"]'), 'Unregistered shortcode syntax is preserved for future providers');
 } finally {
     remove_shortcode('mcp_regression');
 }
 
-$archiveMarkup = '<!-- wp:query {"query":{"inherit":true}} --><div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --><!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-numbers /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination --></div><!-- /wp:query -->';
+$archiveMarkup = '<!-- wp:query {"query":{"inherit":true}} --><div class="wp-block-query"><!-- wp:paragraph --><p>Archive content</p><!-- /wp:paragraph --><!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-numbers /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination --></div><!-- /wp:query -->';
 $archiveEditor = new \EtchWpMcp\BlockEditor('');
 $archiveEditor->apply([['op' => 'replace', 'blocks' => parse_blocks($archiveMarkup)]]);
 $archiveBlocks = parse_blocks($archiveEditor->content());
