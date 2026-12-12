@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /** Verified core presentation blocks, not an arbitrary registered-renderer executor. */
 final class CoreBlocks
 {
-    private const TYPES = ['paragraph', 'heading', 'list', 'list-item', 'quote', 'pullquote', 'preformatted', 'code', 'verse', 'spacer', 'separator', 'group', 'columns', 'column', 'buttons', 'button', 'details', 'table', 'media-text', 'cover', 'image', 'gallery', 'audio', 'video'];
+    private const TYPES = ['paragraph', 'heading', 'list', 'list-item', 'quote', 'pullquote', 'preformatted', 'code', 'verse', 'spacer', 'separator', 'group', 'columns', 'column', 'buttons', 'button', 'details', 'table', 'media-text', 'cover', 'image', 'gallery', 'audio', 'video', 'query', 'query-pagination', 'query-pagination-previous', 'query-pagination-numbers', 'query-pagination-next'];
 
     public static function supports(?string $name): bool
     {
@@ -42,7 +42,11 @@ final class CoreBlocks
 
     public static function parents(string $name): array
     {
-        return self::type($name)->parent ?? [];
+        return match ($name) {
+            'core/query-pagination' => ['core/query'],
+            'core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next' => ['core/query-pagination'],
+            default => self::type($name)->parent ?? [],
+        };
     }
 
     public static function attributes(string $name, array $attrs): void
@@ -53,6 +57,12 @@ final class CoreBlocks
             throw new InvalidArgumentException('Use the installed core block attribute schema. Unknown existing data is preserved when untouched.');
         }
         NativeBlocks::safeValue($attrs);
+        if ($name === 'core/query' && ($attrs['query'] ?? null) !== ['inherit' => true]) {
+            throw new InvalidArgumentException('Only inherited main queries are supported; query must contain inherit: true only.');
+        }
+        if ($name === 'core/query' && !empty($attrs['enhancedPagination'])) {
+            throw new InvalidArgumentException('Enhanced pagination is not supported; use native full-page navigation.');
+        }
         if (!empty($attrs['metadata']['bindings'])) {
             throw new InvalidArgumentException('Core block bindings need a verified public source policy; use native Etch dynamic blocks.');
         }
@@ -84,6 +94,9 @@ final class CoreBlocks
     public static function markup(array $block): void
     {
         self::attributes($block['blockName'], $block['attrs']);
+        if (in_array($block['blockName'], ['core/query-pagination-previous', 'core/query-pagination-numbers', 'core/query-pagination-next'], true) && ($block['innerBlocks'] || $block['innerHTML'] !== '')) {
+            throw new InvalidArgumentException('Native pagination controls must be empty dynamic leaf blocks.');
+        }
         $html = $block['innerHTML'];
         if (!is_string($html) || strlen($html) > 131072 || self::voidMarkup(wp_kses_post($html)) !== self::voidMarkup($html) || str_contains($html, '<!--')) {
             throw new InvalidArgumentException('Core presentation markup requires bounded native KSES-safe HTML without hidden block comments.');
