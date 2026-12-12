@@ -25,11 +25,6 @@ final class DynamicPolicy
         if (in_array($root, ['user', 'auth', 'options', 'url', 'wp', 'request', 'global'], true) || str_contains($path, '__') || preg_match('/(?:^|\.)_/', $path)) {
             throw new InvalidArgumentException('Private/global account paths are not supported.');
         }
-        // Native Etch authors may select custom public post fields without a REST registration.
-        // Keep protected paths and global account sources excluded above.
-        if (current_user_can('edit_posts') && current_user_can('manage_options') && str_starts_with($path, 'meta.') && $postType !== null && $postType !== '' && get_post_type_object($postType) && !is_protected_meta(explode('.', $path)[1], 'post')) {
-            return;
-        }
         if ($root === 'props') {
             return;
         }
@@ -46,6 +41,10 @@ final class DynamicPolicy
                     throw new InvalidArgumentException('Metadata source post type cannot be established; access refused.');
                 }
                 $definition = get_registered_meta_keys('post', $postType)[$field] ?? get_registered_meta_keys('post', '')[$field] ?? null;
+                // Native administrators can author unregistered fields, but explicit privacy and REST projections still apply.
+                if (!$definition && current_user_can('edit_posts') && current_user_can('manage_options') && !is_protected_meta($field, 'post')) {
+                    return;
+                }
                 if (!$definition || empty($definition['show_in_rest']) || is_protected_meta($field, 'post')) {
                     throw new InvalidArgumentException('Dynamic metadata must be explicitly registered for REST exposure on the source post type.');
                 }
