@@ -6,7 +6,7 @@ namespace EtchWpMcp;
 
 use InvalidArgumentException;
 
-/** Verified core presentation blocks, not an arbitrary registered-renderer executor. */
+/** Native block markup, discovery and core renderer identity checks. */
 final class CoreBlocks
 {
     public static function supports(?string $name): bool

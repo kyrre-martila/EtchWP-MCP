@@ -125,3 +125,17 @@ libraryCheck(!current_user_can('edit_post', $publishedComponent['id']) && curren
 $componentDenied = $partWrite->execute(['kind' => 'components', 'action' => 'update', 'id' => $publishedComponent['id'], 'expected_revision' => $readableComponent['revision'], 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Denied component mutation']]);
 libraryCheck(is_wp_error($componentDenied) && get_post($publishedComponent['id'])->post_title === 'Readable library component', 'The same author cannot modify another user’s published component');
 wp_set_current_user(1);
+
+$availableParts = $partRead->execute(['kind' => 'template-parts']);
+$themePartId = $availableParts['theme_parts'][0]['native_id'];
+$themeTarget = ['kind' => 'template-parts', 'native_id' => $themePartId];
+$themeBefore = $partRead->execute($themeTarget);
+libraryCheck(!is_wp_error($themeBefore) && $themeBefore['document']['source'] === 'theme', 'Library discovers the current theme’s file-backed parts through their native IDs');
+$themeSaved = $partWrite->execute($themeTarget + ['action' => 'update', 'expected_revision' => $themeBefore['revision'], 'acknowledge_global_effect' => true, 'fields' => ['blocks' => $partFields['blocks']]]);
+if (is_wp_error($themeSaved)) {
+    throw new RuntimeException($themeSaved->get_error_message() . ' ' . wp_json_encode($themeSaved->get_error_data()));
+}
+libraryCheck($themeSaved['id'] > 0 && parse_blocks(get_post($themeSaved['id'])->post_content) === $partFields['blocks'], 'WordPress creates a native override for the theme file');
+$themeRestored = $partWrite->execute($themeTarget + ['action' => 'restore', 'expected_revision' => $themeSaved['revision'], 'snapshot_id' => $themeSaved['snapshot_id'], 'acknowledge_global_effect' => true]);
+libraryCheck(!is_wp_error($themeRestored) && parse_blocks(get_post($themeSaved['id'])->post_content) === parse_blocks($themeBefore['document']['content']['raw']), 'Theme-part snapshots restore the original authored blocks');
+wp_delete_post($themeSaved['id'], true);

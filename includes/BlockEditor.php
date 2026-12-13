@@ -311,15 +311,19 @@ final class BlockEditor
         if ($depth > 32 || array_diff(array_keys($block), ['blockName', 'attrs', 'innerBlocks', 'innerHTML', 'innerContent'])) {
             throw new InvalidArgumentException('Invalid parsed block shape or nesting depth.');
         }
+        $name = $block['blockName'] ?? null;
+        $freeform = array_key_exists('blockName', $block) && $name === null && empty($block['attrs']) && empty($block['innerBlocks']);
         if (
-            !is_string($block['blockName'] ?? null) || !preg_match('~^[a-z0-9-]+/[a-z0-9-]+$~D', $block['blockName']) ||
+            (!$freeform && (!is_string($name) || !preg_match('~^[a-z0-9-]+/[a-z0-9-]+$~D', $name))) ||
             !is_array($block['attrs'] ?? null) || !is_array($block['innerBlocks'] ?? null) || !array_is_list($block['innerBlocks']) ||
             !is_string($block['innerHTML'] ?? null) || !is_array($block['innerContent'] ?? null) || !array_is_list($block['innerContent'])
         ) {
             throw new InvalidArgumentException('Supply a complete native parsed block.');
         }
         CoreBlocks::markup($block);
-        self::validateAttrs($block['blockName'], $block['attrs']);
+        if (!$freeform) {
+            self::validateAttrs($name, $block['attrs']);
+        }
         foreach ($block['innerBlocks'] as $child) {
             self::validateNew($child, $depth + 1);
         }
@@ -329,6 +333,9 @@ final class BlockEditor
     private function validateResult(array $block, array $attrs): void
     {
         $original = $this->original[$block['_handle']];
+        if ($block['blockName'] === null && $attrs) {
+            throw new InvalidArgumentException('Freeform markup has no serialized attribute object.');
+        }
         if ($block['blockName'] === 'etch/svg') {
             $before = $original;
             $after = $attrs;

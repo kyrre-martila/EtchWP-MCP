@@ -14,7 +14,7 @@ final class LibraryAbilities
     public static function register(): void
     {
         $properties = ['kind' => ['type' => 'string', 'enum' => ['components', 'templates', 'template-parts']],
-            'id' => ['type' => 'integer', 'minimum' => 1], 'page' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10000],
+            'id' => ['type' => 'integer', 'minimum' => 1], 'native_id' => ['type' => 'string', 'maxLength' => 400], 'page' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10000],
             'search' => ['type' => 'string', 'maxLength' => 200],
             'mode' => ['type' => 'string', 'enum' => ['document', 'usage', 'raw']],
             'action' => ['type' => 'string', 'enum' => ['create', 'update', 'edit', 'duplicate', 'delete', 'purge', 'restore', 'assign', 'unassign']],
@@ -29,7 +29,7 @@ final class LibraryAbilities
             'expected_page_revision' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$']];
         foreach (['inspect-library', 'manage-library'] as $name) {
             $read = $name === 'inspect-library';
-            $allowed = $read ? array_intersect_key($properties, array_flip(['kind', 'id', 'page', 'search', 'mode', 'expected_revision'])) : $properties;
+            $allowed = $read ? array_intersect_key($properties, array_flip(['kind', 'id', 'native_id', 'page', 'search', 'mode', 'expected_revision'])) : $properties;
             wp_register_ability('etchwp-mcp/' . $name, ['label' => ucwords(str_replace('-', ' ', $name)), 'category' => 'etchwp-mcp',
                 'description' => $read ? 'Inspect authorized native component/template records, complete paginated raw JSON, revisions and usage without importing theme templates.' : 'Manage native components/templates and page assignments. Delete permanently removes native definitions with acknowledge_permanent_deletion:true; purge and untrash support legacy trashed records only. Snapshot recreation uses a new ID. Required revision/global acknowledgement; hierarchy deletion/slug changes also need acknowledge_hierarchy_effect after inspecting effects. Dry-run and bounded snapshots; see guide.',
                 'input_schema' => ['type' => 'object', 'properties' => $allowed, 'required' => $read ? ['kind'] : ['kind', 'action'], 'additionalProperties' => false],
@@ -78,6 +78,73 @@ final class LibraryAbilities
         return hash('sha256', wp_json_encode(self::data($kind, self::post($kind, $id))));
     }
 
+    private static function partRoute(array $input): string
+    {
+        $prefix = get_stylesheet() . '//';
+        $id = $input['native_id'];
+        $slug = substr($id, strlen($prefix));
+        if ($input['kind'] !== 'template-parts' || isset($input['id']) || !str_starts_with($id, $prefix) || $slug === '' || sanitize_title($slug) !== $slug) {
+            throw new InvalidArgumentException('Use a native template-part ID from the current theme.');
+        }
+        return '/wp/v2/template-parts/' . $id;
+    }
+
+    private static function updatePart(array $input): array|WP_Error
+    {
+        $snapshot = null;
+        $dispatched = false;
+        try {
+            $route = self::partRoute($input);
+            $before = NativeResource::request('GET', $route, ['context' => 'edit']);
+            NativeResource::expect($before, $input);
+            $action = $input['action'];
+            $fields = $input['fields'] ?? [];
+            if ($action === 'restore') {
+                $fields = NativeResource::restore('template-part', $input['snapshot_id'] ?? '', $route);
+            } elseif (!in_array($action, ['update', 'edit'], true) || array_diff(array_keys($fields), ['name', 'description', 'area', 'blocks'])) {
+                throw new InvalidArgumentException('Update, edit or restore this template part through its native identity.');
+            }
+            $old = $before['content']['raw'];
+            $editor = new BlockEditor($action === 'restore' ? serialize_blocks($fields['blocks']) : $old);
+            if ($action === 'edit') {
+                $editor->apply($input['operations'] ?? []);
+            } elseif ($action !== 'restore' && isset($fields['blocks'])) {
+                $editor->apply([['op' => 'replace', 'blocks' => $fields['blocks']]]);
+            }
+            $content = $editor->content();
+            if (($error = self::partContentError($content)) !== null) {
+                return $error;
+            }
+            if (($before['source'] !== 'custom' || $action === 'restore') && (ScriptPolicy::effectiveInventory(parse_blocks($content)) || $old !== $content && wp_kses_post($content) !== $content)) {
+                ScriptPolicy::requirePermission();
+            }
+            $payload = array_intersect_key($fields, array_flip(['area', 'description']));
+            $payload['title'] = $fields['name'] ?? $before['title']['raw'];
+            $payload['content'] = $content;
+            NativeResource::prepare('PUT', $route, $payload);
+            if (!empty($input['dry_run'])) {
+                return ['dry_run' => true, 'changed' => false, 'revision' => NativeResource::revision($before)];
+            }
+            $snapshot = NativeResource::snapshot('template-part', $route, ['name' => $before['title']['raw'], 'blocks' => parse_blocks($old), 'area' => $before['area'], 'description' => $before['description']]);
+            NativeResource::expect(NativeResource::request('GET', $route, ['context' => 'edit']), $input);
+            $dispatched = true;
+            $after = NativeResource::request('PUT', $route, $payload);
+            if (empty($after['wp_id']) || parse_blocks($after['content']['raw']) !== parse_blocks($content) || $after['title']['raw'] !== $payload['title']) {
+                throw new InvalidArgumentException('The native template-part save transformed the requested content.');
+            }
+            return ['id' => $after['wp_id'], 'native_id' => $after['id'], 'changed' => true, 'revision' => NativeResource::revision($after), 'snapshot_id' => $snapshot];
+        } catch (\Throwable $error) {
+            return NativeResource::failure($error, $snapshot, $dispatched);
+        }
+    }
+
+    private static function partContentError(string $content): ?WP_Error
+    {
+        return !current_user_can('unfiltered_html') && wp_kses_post($content) !== $content
+            ? new WP_Error('etchwp_mcp_html_denied', 'WordPress HTML filtering would change this template part.')
+            : null;
+    }
+
     public static function inspect(mixed $input): array|WP_Error
     {
         $input = (array) $input;
@@ -86,6 +153,13 @@ final class LibraryAbilities
                 throw new InvalidArgumentException('Library read denied.');
             }
             $kind = $input['kind'];
+            if (isset($input['native_id'])) {
+                $native = NativeResource::request('GET', self::partRoute($input), ['context' => 'edit']);
+                if (isset($input['expected_revision'])) {
+                    NativeResource::expect($native, $input);
+                }
+                return NativeResource::document($native, $input);
+            }
             $route = $kind === 'template-parts' ? '/wp/v2/template-parts' : '/etch-api/' . $kind . (isset($input['id']) ? '/' . $input['id'] : '');
             if ($error = EtchGateway::permission(new WP_REST_Request('GET', $route))) {
                 return $error;
@@ -102,6 +176,11 @@ final class LibraryAbilities
                     } catch (InvalidArgumentException $error) {
                         continue;
                     }
+                }
+                if ($kind === 'template-parts') {
+                    $themeParts = array_values(array_filter(get_block_templates([], 'wp_template_part'), static fn (\WP_Block_Template $part): bool => $part->source === 'theme' && $part->theme === get_stylesheet() && stripos($part->title, $input['search'] ?? '') !== false));
+                    $themeParts = array_map(static fn (\WP_Block_Template $part): array => ['native_id' => $part->id, 'name' => $part->title, 'slug' => $part->slug, 'area' => $part->area], $themeParts);
+                    return ['items' => $items, 'theme_parts' => array_slice($themeParts, ($page - 1) * 20, 20), 'page' => $page, 'has_more' => $query->max_num_pages > $page || count($themeParts) > $page * 20];
                 }
                 return ['items' => $items, 'page' => $page, 'has_more' => $query->max_num_pages > $page,
                     'selection' => 'Current-theme database templates follow WordPress slug hierarchy (single, single-{post_type}, archive, archive-{post_type}, page, index); no invented condition fields or theme import on read.'];
@@ -271,6 +350,9 @@ final class LibraryAbilities
             }
             if (strlen(wp_json_encode($input)) > 1048576) {
                 throw new InvalidArgumentException('Library request exceeds 1 MiB.');
+            }
+            if (isset($input['native_id'])) {
+                return self::updatePart($input);
             }
             $kind = $input['kind'];
             $action = $input['action'];
