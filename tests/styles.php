@@ -101,7 +101,7 @@ styleCheck(is_wp_error($routeDenied) && get_option('etch_styles')['site-card']['
 $readonly = styleBatch('styles', [['op' => 'update', 'id' => 'system', 'fields' => ['css' => 'color:red;']]]);
 styleCheck(is_wp_error($readonly) && get_option('etch_styles')['system'] === $baseline['system'], 'Readonly system styles cannot be changed');
 $customStyle = savedStyleBatch('styles', [['op' => 'create', 'id' => 'native-style-library', 'fields' => ['selector' => '.legacy', 'css' => 'color: green;', 'collection' => 'project-styles']]]);
-$nativeStyles = rest_do_request(new WP_REST_Request('GET', '/etch-api/styles'))->get_data();
+$nativeStyles = (array) rest_do_request(new WP_REST_Request('GET', '/etch-api/styles'))->get_data();
 styleCheck($customStyle['changed'] && $nativeStyles['native-style-library']['selector'] === $nativeStyles['legacy']['selector'] && $nativeStyles['native-style-library']['collection'] === 'project-styles', 'The native style collection retains separate IDs with the same selector');
 $customStyle = savedStyleBatch('styles', [['op' => 'update', 'id' => 'native-style-library', 'fields' => ['css' => 'color: blue;']]]);
 styleCheck($customStyle['changed'] && get_option('etch_styles')['native-style-library']['css'] === 'color: blue;', 'A non-default native collection does not prevent CSS editing');
