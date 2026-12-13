@@ -42,8 +42,6 @@ if (($argv[1] ?? '') === 'verify') {
     $definitions = get_registered_meta_keys('post', 'sport_team');
     publicCheck(!empty($definitions['public_score']['show_in_rest']) && $definitions['public_score']['type'] === 'number', 'Fresh request installs native WordPress public metadata schema');
     publicCheck(($definitions['public_choices']['show_in_rest']['schema']['items']['type'] ?? null) === 'string', 'Checkbox registration exposes explicit scalar item schema');
-    \EtchWpMcp\DynamicPolicy::expression('this.meta.public_choices', 'sport_team');
-    publicCheck(true, 'Native checkbox array is authorized through its explicit public contract');
     $checkboxPostId = wp_insert_post(['post_type' => 'sport_team', 'post_status' => 'publish', 'post_title' => 'Public checkbox team']);
     $checkboxContentRead = wp_get_ability('etchwp-mcp/inspect-content');
     $checkboxBefore = $checkboxContentRead->execute(['post_type' => 'sport_team', 'id' => $checkboxPostId]);
@@ -58,15 +56,6 @@ if (($argv[1] ?? '') === 'verify') {
     $diagnostics = $read->execute([]);
     publicCheck(!empty($diagnostics['registration_status']['sport_team:public_choices']['active']), 'Policy inspection reports actual active registration');
     publicCheck(!isset($definitions['private_token']), 'Undeclared private field remains inaccessible');
-    \EtchWpMcp\DynamicPolicy::expression('this.meta.public_score', 'sport_team');
-    publicCheck(true, 'Declared field is authorized in its actual dynamic source context');
-    register_post_meta('sport_match', 'public_score', ['type' => 'number', 'single' => true, 'show_in_rest' => false]);
-    try {
-        \EtchWpMcp\DynamicPolicy::expression('this.meta.public_score', 'sport_match');
-        publicCheck(false, 'Other post type cannot reuse declaration');
-    } catch (InvalidArgumentException $error) {
-        publicCheck(true, 'Public declarations remain post-type scoped');
-    }
     $post = wp_insert_post(['post_type' => 'page', 'post_status' => 'draft', 'post_title' => 'Declaration reference', 'post_content' => '{this.meta.public_score}']);
     $state = $read->execute([]);
     $input = ['action' => 'revoke', 'expected_revision' => $state['revision'], 'acknowledge_global_effect' => true, 'fields' => ['post_type' => 'sport_team', 'key' => 'public_score']];

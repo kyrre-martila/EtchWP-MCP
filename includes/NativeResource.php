@@ -68,7 +68,7 @@ final class NativeResource
 
     public static function collection(string $route, array $input, array $parameters = []): array
     {
-        $request = self::prepare('GET', $route, $parameters + ['context' => 'edit', 'per_page' => 20, 'page' => $input['page'] ?? 1, 'search' => $input['search'] ?? '']);
+        $request = self::restRequest('GET', $route, $parameters + ['context' => 'edit', 'per_page' => 20, 'page' => $input['page'] ?? 1, 'search' => $input['search'] ?? '']);
         $response = rest_do_request($request);
         if ($response->is_error()) {
             throw new InvalidArgumentException('Native listing failed, was denied or its page is out of range.');
@@ -88,7 +88,7 @@ final class NativeResource
         }
     }
 
-    public static function prepare(string $method, string $route, array $payload = []): WP_REST_Request
+    private static function restRequest(string $method, string $route, array $payload): WP_REST_Request
     {
         $request = new WP_REST_Request($method, $route);
         if ($method === 'GET') {
@@ -97,6 +97,12 @@ final class NativeResource
             $request->set_header('Content-Type', 'application/json');
             $request->set_body(wp_json_encode((object) $payload));
         }
+        return $request;
+    }
+
+    public static function prepare(string $method, string $route, array $payload = []): WP_REST_Request
+    {
+        $request = self::restRequest($method, $route, $payload);
         foreach (rest_get_server()->get_routes() as $pattern => $handlers) {
             if (!preg_match('@^' . $pattern . '$@i', $route, $matches)) {
                 continue;
@@ -150,7 +156,7 @@ final class NativeResource
 
     public static function request(string $method, string $route, array $payload = []): mixed
     {
-        $request = self::prepare($method, $route, $payload);
+        $request = self::restRequest($method, $route, $payload);
         if ($method !== 'GET') {
             MutationGuard::check();
         }

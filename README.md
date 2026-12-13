@@ -8,6 +8,9 @@ Build, inspect and manage websites using natural language through MCP-compatible
 
 The plugin runs directly inside WordPress. No external server, subscription or additional runtime service is required by the plugin.
 
+
+EtchWP MCP uses WordPress and Etch as the source of truth for authorization and authoring behavior. Query previews dispatch to the installed Etch REST routes as the authenticated user. Etch renders expressions, metadata, modifiers and shortcodes in their native context. See the [authoring guide](skills/etch-authoring.md) and [native parity notes](docs/native-authoring-parity.md).
+
 ## Features
 
 - Create, edit, duplicate and publish pages.

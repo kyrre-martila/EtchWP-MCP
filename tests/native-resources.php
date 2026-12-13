@@ -168,14 +168,7 @@ foreach (['manage-cms' => ['kind' => 'post-types', 'action' => 'create'], 'manag
     resourceCheck(is_wp_error(wp_get_ability('etchwp-mcp/' . $ability)->execute($payload)), 'Global CMS/navigation mutations remain denied to ordinary authors');
 }
 wp_set_current_user(1);
-foreach (['this.title.htmlDecode()', 'this.title.dateFormat(user.password)', 'this.title.truncateChars(1000000)'] as $expression) {
-    try {
-        \EtchWpMcp\DynamicPolicy::expression($expression, 'post');
-        throw new RuntimeException('Unsafe modifier accepted');
-    } catch (InvalidArgumentException $error) {
-        resourceCheck(true, 'Unverified modifier families and expression arguments remain rejected');
-    }
-}
+
 register_post_type('route_collision', ['public' => true, 'show_in_rest' => true, 'rest_base' => 'users']);
 $collision = wp_get_ability('etchwp-mcp/manage-content')->execute(['post_type' => 'route_collision', 'action' => 'create', 'fields' => ['title' => 'Wrong collection']]);
 resourceCheck(is_wp_error($collision) && !$collision->get_error_data()['save_dispatched'], 'Externally registered REST collisions cannot redirect content authoring into another native resource');

@@ -12,7 +12,7 @@ use WP_REST_Request;
 final class StyleAbilities
 {
     private const RECOVERY = 'etchwp_mcp_style_recovery_';
-    private const ID = ['type' => 'string', 'pattern' => '^[a-zA-Z0-9_-]{1,128}$'];
+    private const ID = ['type' => 'string', 'minLength' => 1, 'maxLength' => 128];
     private const HASH = ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$'];
 
     public static function register(): void
@@ -29,6 +29,7 @@ final class StyleAbilities
             'id' => self::ID, 'new_id' => self::ID,
             'fields' => self::object(['selector' => ['type' => 'string', 'maxLength' => 2048],
                 'css' => ['type' => 'string', 'maxLength' => 262144],
+                'collection' => ['type' => 'string', 'maxLength' => 200],
                 'name' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 200],
                 'type' => ['type' => 'string', 'enum' => ['default', '@custom-media']]], []),
             'find' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 262144],
@@ -53,7 +54,7 @@ final class StyleAbilities
                     'operations' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 100, 'items' => $operation],
                 ], ['collection', 'expected_revision', 'operations']),
                 'output_schema' => ['type' => 'object'],
-                'permission_callback' => [self::class, $read ? 'canRead' : 'canWrite'],
+                'permission_callback' => 'is_user_logged_in',
                 'execute_callback' => [self::class, $read ? 'inspect' : 'manage'],
                 'meta' => ['public' => false, 'mcp' => ['public' => true, 'type' => 'tool'],
                     'annotations' => ['readonly' => $read, 'destructive' => !$read, 'idempotent' => $read]],
@@ -113,7 +114,7 @@ final class StyleAbilities
     public static function inspect(mixed $input): array|WP_Error
     {
         $input = (array) $input;
-        if (!self::canRead()) {
+        if (!is_user_logged_in()) {
             return self::denied();
         }
         $kind = $input['collection'];
@@ -186,7 +187,7 @@ final class StyleAbilities
     private static function manageLocked(mixed $input): array|WP_Error
     {
         $input = (array) $input;
-        if (!self::canWrite()) {
+        if (!is_user_logged_in()) {
             return self::denied();
         }
         $kind = $input['collection'];
@@ -209,7 +210,6 @@ final class StyleAbilities
             foreach ($input['operations'] as $operation) {
                 $summary[] = self::operation($kind, $after, $operation);
             }
-            self::validateChanges($kind, $before, $after, $input['operations']);
             if (count($after) > 2000 || strlen(wp_json_encode($after)) > 1048576) {
                 throw new InvalidArgumentException('The resulting collection exceeds 2000 entries or 1 MiB; native state was not saved.');
             }
@@ -223,6 +223,7 @@ final class StyleAbilities
             if ($error = EtchGateway::permission($request)) {
                 return $error;
             }
+            self::validateChanges($kind, $before, $after, $input['operations']);
         } catch (InvalidArgumentException | \TypeError $error) {
             return new WP_Error('etchwp_mcp_invalid_style_batch', $error->getMessage() . ' No batch was dispatched.');
         }
@@ -328,7 +329,7 @@ final class StyleAbilities
                 'reference_scope' => 'Conservative saved-content/native-CSS scan; acknowledged stylesheet removal may still affect runtime consumers.'];
         }
         $fields = $op['fields'] ?? [];
-        $allowedFields = $kind === 'styles' ? ['selector', 'css'] : ['name', 'css', 'type'];
+        $allowedFields = $kind === 'styles' ? ['selector', 'css', 'collection'] : ['name', 'css', 'type'];
         if (array_diff(array_keys($fields), $allowedFields) || ($action === 'rename' && array_keys($fields) !== [$kind === 'styles' ? 'selector' : 'name'])) {
             throw new InvalidArgumentException('Only verified native authoring fields are accepted. Rename accepts only selector or name.');
         }
@@ -364,15 +365,15 @@ final class StyleAbilities
 
     private static function identifier(string $id): void
     {
-        if (!preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $id)) {
-            throw new InvalidArgumentException('Use a native identifier of 1–128 letters, digits, hyphens or underscores. Existing identifiers are never renamed.');
+        if ($id === '' || strlen($id) > 128 || wp_check_invalid_utf8($id) !== $id || preg_match('/[\x00-\x1f\x7f]/', $id)) {
+            throw new InvalidArgumentException('Use a bounded UTF-8 native identifier without control characters.');
         }
     }
 
     private static function editable(array $entry): void
     {
-        if (!empty($entry['readonly']) || (isset($entry['collection']) && $entry['collection'] !== 'default')) {
-            throw new InvalidArgumentException('Readonly and externally managed collections cannot be modified or duplicated.');
+        if (!empty($entry['readonly'])) {
+            throw new InvalidArgumentException('Native readonly styles cannot be modified or duplicated.');
         }
     }
 
@@ -405,13 +406,6 @@ final class StyleAbilities
                 }
             }
         }
-        $selectors = [];
-        foreach ($after as $entry) {
-            $selector = ((array) $entry)['selector'] ?? null;
-            if (is_string($selector)) {
-                $selectors[$selector] = ($selectors[$selector] ?? 0) + 1;
-            }
-        }
         if ($kind === 'stylesheets' && (!$after || (array_filter($before, static fn($item): bool => (((array) $item)['type'] ?? '') === '@custom-media') && !array_filter($after, static fn($item): bool => (((array) $item)['type'] ?? '') === '@custom-media')))) {
             throw new InvalidArgumentException('Keep at least one stylesheet and an existing custom-media sheet; Etch would recreate defaults on its next initialization. Clear CSS instead.');
         }
@@ -431,9 +425,6 @@ final class StyleAbilities
                     throw new InvalidArgumentException('Styles require selector:string.');
                 }
                 $type = CssValidator::selector($entry['selector']);
-                if (($selectors[$entry['selector']] ?? 0) > 1) {
-                    throw new InvalidArgumentException('Selector already exists. Reuse its native id.');
-                }
                 // Newly authored type is derived, never supplied independently from selector.
                 if ((!isset($before[$id]) || (((array) $before[$id])['selector'] ?? null) !== $entry['selector']) && ($entry['type'] ?? null) !== $type) {
                     throw new InvalidArgumentException('Native style type must match its selector.');

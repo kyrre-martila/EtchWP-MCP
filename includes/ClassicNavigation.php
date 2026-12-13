@@ -168,8 +168,11 @@ final class ClassicNavigation
         $type = $fields['type'] ?? 'custom';
         if ($type === 'post_type') {
             $post = get_post($fields['object_id'] ?? 0);
-            if (!$post || $post->post_status !== 'publish' || $post->post_password !== '' || !get_post_type_object($post->post_type)?->public || ($fields['object'] ?? '') !== $post->post_type || !current_user_can('read_post', $post->ID)) {
-                throw new InvalidArgumentException('Classic content links require public published readable targets.');
+            if (!$post || ($fields['object'] ?? '') !== $post->post_type || !current_user_can('read_post', $post->ID)) {
+                throw new InvalidArgumentException('Classic content links require a readable WordPress target.');
+            }
+            if (($post->post_status !== 'publish' || $post->post_password !== '') && empty($fields['title'])) {
+                throw new InvalidArgumentException('Supply an explicit label when linking content whose title is not public.');
             }
         } elseif ($type === 'taxonomy') {
             $term = get_term($fields['object_id'] ?? 0);

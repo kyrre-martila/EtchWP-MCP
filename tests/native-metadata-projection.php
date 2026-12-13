@@ -37,27 +37,13 @@ projectionCheck($response->get_status() === 200, 'Native public REST fixture is 
 projectionCheck(!array_key_exists('projection_edit', $meta), 'Native REST omits edit-only metadata');
 projectionCheck(($meta['projection_redacted'] ?? '') === 'redacted', 'Native REST applies preparation redaction');
 projectionCheck(array_key_exists('projection_enum', $meta) && $meta['projection_enum'] === null, 'Native REST suppresses invalid constrained scalar values');
-foreach (['projection_edit', 'projection_redacted', 'projection_enum'] as $key) {
-    $denied = false;
-    try {
-        \EtchWpMcp\DynamicPolicy::expression('this.meta.' . $key, 'post');
-    } catch (InvalidArgumentException $error) {
-        $denied = true;
-    }
-    projectionCheck($denied, 'Raw native dynamic authoring refuses unavailable REST projection: ' . $key);
-}
-foreach (['projection_plain', 'projection_array'] as $key) {
-    \EtchWpMcp\DynamicPolicy::expression('this.meta.' . $key, 'post');
-    projectionCheck(true, 'Explicit public scalar contract remains available: ' . $key);
-}
 wp_set_current_user(1);
-foreach (['projection_edit', 'projection_redacted', 'projection_enum'] as $key) {
-    $denied = false;
-    try {
-        \EtchWpMcp\DynamicPolicy::expression('this.meta.' . $key, 'post');
-    } catch (InvalidArgumentException $error) {
-        $denied = true;
-    }
-    projectionCheck($denied, 'Administrator cannot bypass explicit REST projection: ' . $key);
-}
+update_post_meta($id, 'projection_unregistered', 'unregistered fixture');
+update_post_meta($id, '_projection_protected', 'protected fixture');
+$block = ['blockName' => 'etch/text', 'attrs' => ['content' => '{this.meta.projection_unregistered} {this.meta._projection_protected} {this.meta.projection_redacted}'], 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []];
+$read = wp_get_ability('etchwp-mcp/inspect-content')->execute(['id' => $id]);
+$saved = wp_get_ability('etchwp-mcp/manage-content')->execute(['id' => $id, 'action' => 'update', 'expected_revision' => $read['revision'], 'fields' => ['blocks' => [$block]]]);
+$native = \Etch\Helpers\BlockRenderer::render_for_post(serialize_blocks([$block]), $id);
+$stored = get_post($id)->post_content;
+projectionCheck(!is_wp_error($saved) && str_contains($native, 'unregistered fixture') && str_contains($native, 'protected fixture') && \Etch\Helpers\BlockRenderer::render_for_post($stored, $id) === $native, 'Etch renders the same authored metadata through native and MCP paths');
 wp_delete_post($id, true);

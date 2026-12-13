@@ -17,20 +17,22 @@ final class NavigationAbilities
 
     public static function canUse(mixed $input): bool
     {
-        return is_user_logged_in() && current_user_can('edit_theme_options') &&
-            ((((array) $input)['kind'] ?? 'blocks') !== 'blocks' || ReadAbilities::canRead());
+        return is_user_logged_in() && current_user_can('edit_theme_options');
     }
 
     public static function attributes(string $name, array $attrs): void
     {
         if ($name === 'core/navigation') {
+            if (!array_key_exists('ref', $attrs)) {
+                return;
+            }
             $post = isset($attrs['ref']) && is_int($attrs['ref']) ? get_post($attrs['ref']) : null;
-            if (array_diff(array_keys($attrs), ['ref']) || !$post || $post->post_type !== 'wp_navigation' || $post->post_status !== 'publish' || !current_user_can('read_post', $post->ID)) {
+            if (!$post || $post->post_type !== 'wp_navigation' || $post->post_status !== 'publish' || !current_user_can('read_post', $post->ID)) {
                 throw new InvalidArgumentException('Navigation requires an authorized published native wp_navigation ref.');
             }
             return;
         }
-        if (array_diff(array_keys($attrs), ['label', 'url', 'kind', 'type', 'id', 'opensInNewTab', 'rel', 'title', 'className', 'description']) || !is_string($attrs['label'] ?? null) || wp_kses_post($attrs['label']) !== $attrs['label'] || strlen($attrs['label']) > 4000) {
+        if (!is_string($attrs['label'] ?? '') || wp_kses_post($attrs['label'] ?? '') !== ($attrs['label'] ?? '') || strlen($attrs['label'] ?? '') > 4000) {
             throw new InvalidArgumentException('Use bounded native navigation link/submenu attributes and native KSES-safe labels.');
         }
         if (isset($attrs['description']) && (!is_string($attrs['description']) || strlen($attrs['description']) > 4000 || wp_kses_post($attrs['description']) !== $attrs['description'])) {
@@ -45,7 +47,7 @@ final class NavigationAbilities
             }
         }
         $url = $attrs['url'] ?? '';
-        if ($url !== html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8') || esc_url_raw($url, ['http', 'https', 'mailto', 'tel']) !== $url || preg_match('/[\x00-\x20<>"\x7f]/', $url)) {
+        if ($url !== html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8') || esc_url_raw($url) !== $url || preg_match('/[\x00-\x20<>"\x7f]/', $url)) {
             throw new InvalidArgumentException('Unsafe navigation URL.');
         }
         $parts = wp_parse_url($url);
@@ -55,7 +57,7 @@ final class NavigationAbilities
         $kind = $attrs['kind'] ?? 'custom';
         if ($kind === 'post-type') {
             $post = get_post($attrs['id'] ?? 0);
-            if (($attrs['type'] ?? '') !== ($post->post_type ?? '') || !$post || $post->post_status !== 'publish' || $post->post_password !== '' || !get_post_type_object($post->post_type)?->public || !current_user_can('read_post', $post->ID)) {
+            if (($attrs['type'] ?? '') !== ($post->post_type ?? '') || !$post || !current_user_can('read_post', $post->ID)) {
                 throw new InvalidArgumentException('Navigation post links require readable public published content.');
             }
         } elseif ($kind === 'taxonomy') {
@@ -68,8 +70,6 @@ final class NavigationAbilities
             if (!$type || !$type->public || !$type->has_archive) {
                 throw new InvalidArgumentException('Navigation archive links require a public native archive.');
             }
-        } elseif ($kind !== 'custom') {
-            throw new InvalidArgumentException('Unsupported native navigation link kind.');
         }
         if (isset($attrs['opensInNewTab']) && !is_bool($attrs['opensInNewTab'])) {
             throw new InvalidArgumentException('opensInNewTab must be boolean.');
@@ -145,6 +145,10 @@ final class NavigationAbilities
             }
             if (!$deleting) {
                 self::tree($blocks);
+                if (isset($fields['blocks'])) {
+                    (new BlockEditor(''))->apply([['op' => 'replace', 'blocks' => $blocks]]);
+                }
+                ScriptPolicy::requireForChange(parse_blocks($before['content']['raw'] ?? ''), $blocks);
             }
             $name = $fields['name'] ?? $before['title']['raw'] ?? 'Navigation';
             if (!is_string($name) || sanitize_text_field($name) !== $name || strlen($name) > 200) {
@@ -242,10 +246,9 @@ final class NavigationAbilities
             throw new InvalidArgumentException('Navigation exceeds 200 links/eight levels.');
         }
         foreach ($blocks as $block) {
-            if (!in_array($block['blockName'] ?? '', ['core/navigation-link', 'core/navigation-submenu'], true) || !empty($block['innerHTML']) || array_filter($block['innerContent'] ?? [], static fn($part): bool => $part !== null)) {
-                throw new InvalidArgumentException('Navigation accepts only native link/submenu blocks without raw HTML.');
+            if (in_array($block['blockName'] ?? '', ['core/navigation', 'core/navigation-link', 'core/navigation-submenu'], true)) {
+                self::attributes($block['blockName'], $block['attrs'] ?? []);
             }
-            self::attributes($block['blockName'], $block['attrs'] ?? []);
             self::tree($block['innerBlocks'] ?? [], $depth + 1, $count);
         }
     }

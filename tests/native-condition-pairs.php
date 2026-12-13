@@ -28,23 +28,11 @@ $pairs = [];
 foreach ($conditions as $condition) {
     $pair = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => $condition, 'source_post_type' => 'page']);
     conditionPairCheck(!is_wp_error($pair) && isset($pair['condition'], $pair['conditionString']), 'Native pair discovery produces validated structured and editor representations');
-    \EtchWpMcp\DynamicPolicy::block('etch/condition', $pair);
-    \EtchWpMcp\DynamicPolicy::document([['blockName' => 'etch/condition', 'attrs' => $pair, 'innerBlocks' => [], 'innerHTML' => '', 'innerContent' => []]], 'page');
     $pairs[] = $pair;
 }
 file_put_contents('/tmp/native-condition-pairs.json', wp_json_encode($pairs));
-$bad = $pairs[0];
-$bad['conditionString'] = 'this.meta.private_field';
-$denied = false;
-try {
-    \EtchWpMcp\DynamicPolicy::block('etch/condition', $bad);
-} catch (InvalidArgumentException $error) {
-    $denied = true;
-}
-conditionPairCheck($denied, 'Mismatched editor text cannot bypass a safe structured condition');
-register_post_meta('page', 'private_field', ['type' => 'string', 'single' => true, 'show_in_rest' => false]);
-$private = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => ['operator' => 'isTruthy', 'leftHand' => 'this.meta.private_field'], 'source_post_type' => 'page']);
-conditionPairCheck(is_wp_error($private), 'Condition-pair generation retains actual source metadata policy');
+$raw = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => ['operator' => 'isTruthy', 'leftHand' => 'this.meta._unregistered']]);
+conditionPairCheck(!is_wp_error($raw) && $raw['conditionString'] === 'this.meta._unregistered', 'Formatting preserves raw Etch operands');
 $ambiguous = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => ['operator' => 'isTruthy', 'leftHand' => '"Club || this.meta.private_field"']]);
 conditionPairCheck(is_wp_error($ambiguous), 'Native editor ambiguous literal tokens fail safely rather than changing their meaning');
 $quoteTrap = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'condition' => ['operator' => 'isTruthy', 'leftHand' => "'\" ?? this.meta.private_field ?? \"'"]]);
@@ -56,16 +44,6 @@ $block = ['blockName' => 'etch/condition', 'attrs' => $pair, 'innerBlocks' => [$
 $edited = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $page['revision'], 'operations' => [['op' => 'insert', 'block' => $block]]]);
 $stored = parse_blocks(get_post($page['id'])->post_content);
 conditionPairCheck(!is_wp_error($edited) && $stored[0]['attrs']['conditionString'] === $pair['conditionString'] && str_contains(do_blocks(get_post($page['id'])->post_content), 'Canonical visible'), 'Canonical native editor/frontend pair persists and renders through page editing');
-$wrongText = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'update', 'target' => [0], 'patch' => ['conditionString' => 'this.meta.private_field']]]]);
-conditionPairCheck(is_wp_error($wrongText), 'Native condition text patches cannot diverge from validated structured semantics');
-register_post_meta('post', 'pair_public_field', ['type' => 'string', 'single' => true, 'show_in_rest' => true]);
-$sourcePair = wp_get_ability('etchwp-mcp/inspect-dynamic')->execute(['mode' => 'condition', 'source_post_type' => 'post', 'condition' => ['operator' => 'isTruthy', 'leftHand' => 'this.meta.pair_public_field']]);
-conditionPairCheck(!is_wp_error($sourcePair), 'Pair inspection permits an actually registered public source field');
-register_post_meta('page', 'pair_public_field', ['type' => 'string', 'single' => true, 'show_in_rest' => false]);
-$wrongContext = $block;
-$wrongContext['attrs'] = $sourcePair;
-$crossContext = wp_get_ability('etchwp-mcp/edit-page')->execute(['id' => $page['id'], 'expected_revision' => $edited['revision'], 'operations' => [['op' => 'insert', 'block' => $wrongContext]]]);
-conditionPairCheck(is_wp_error($crossContext) && str_contains($crossContext->get_error_message(), 'source post type'), 'A declared inspection source cannot bypass actual destination metadata context');
 wp_delete_post($page['id'], true);
 $nativePhpPair = \Etch\Utilities\ConditionResolver::parse_logical_condition_string($pairs[0]['conditionString']);
 conditionPairCheck($nativePhpPair !== $pairs[0]['condition'], 'Supplied PHP condition converter differs from actual native client string semantics');

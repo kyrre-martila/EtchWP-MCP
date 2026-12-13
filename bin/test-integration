@@ -80,6 +80,8 @@ done
 docker exec "$wp" php /tmp/styles.php
 docker exec "$wp" php /tmp/style-review.php
 docker exec "$wp" php /tmp/pages.php
+docker cp tests/native-element-attributes.php "$wp:/tmp/native-element-attributes.php"
+docker exec "$wp" php /tmp/native-element-attributes.php
 docker exec "$wp" php /tmp/trash-disabled.php
 docker cp tests/native-purge.php "$wp:/tmp/native-purge.php"
 docker exec "$wp" php /tmp/native-purge.php

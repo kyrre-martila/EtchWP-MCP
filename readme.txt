@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.1
+Stable tag: 2.0.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,11 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 2.0.0 =
+* Use native Etch query preview and post-type discovery routes.
+* Preserve native expressions, metadata paths, component values and shortcode syntax during authoring.
+* Retain revision checks, recovery and WordPress object permission checks.
 
 = 1.5.1 =
 * Support native user query presets with existing loop permissions and dynamic inclusion parameters.

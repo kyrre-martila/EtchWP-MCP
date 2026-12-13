@@ -96,7 +96,7 @@ $failRead = static function ($result, $server, $request) use (&$verifyFault, &$v
     if ($verifyArmed && $request->get_method() === 'PUT' && $request->get_route() === '/etch-api/settings/lazy_structure_tree') {
         $verifyArmed = false;
         $verifyFault = true;
-    } elseif ($verifyFault && $request->get_method() === 'GET' && $request->get_route() === '/etch-api/settings/remove_wp_default_styles_and_scripts') {
+    } elseif ($verifyFault && $request->get_method() === 'GET' && $request->get_route() === '/etch-api/settings') {
         $verifyFault = false;
         return new WP_Error('injected', 'Injected verification read failure');
     }
@@ -108,3 +108,25 @@ remove_filter('rest_pre_dispatch', $failRead);
 settingsCheck(is_wp_error($failed) && $failed->get_error_data()['recovery']['verified'] && $read->execute([])['revision'] === $before['revision'], 'Native verification read failure triggers separately verified compensation');
 wp_set_current_user(0);
 settingsCheck(is_wp_error($read->execute([])) && is_wp_error($write->execute($input)), 'Anonymous preference reads and writes are denied');
+
+wp_set_current_user(1);
+$nativePreferences = rest_do_request(new WP_REST_Request('GET', '/etch-api/settings'))->get_data();
+$discovered = $read->execute([]);
+settingsCheck($discovered['document']['allow_font_uploads'] === $nativePreferences['allow_font_uploads'], 'Native boolean preferences are discovered from Etch without a bridge key catalogue');
+$nativePreference = ['action' => 'update', 'expected_revision' => $discovered['revision'], 'acknowledge_global_effect' => true, 'fields' => ['allow_font_uploads' => !$nativePreferences['allow_font_uploads']]];
+$changedPreference = $write->execute($nativePreference);
+settingsCheck(!is_wp_error($changedPreference) && $read->execute([])['document']['allow_font_uploads'] === !$nativePreferences['allow_font_uploads'], 'Discovered native preference can be updated');
+$restoredPreference = $write->execute(['action' => 'restore', 'expected_revision' => $changedPreference['revision'], 'snapshot_id' => $changedPreference['snapshot_id'], 'acknowledge_global_effect' => true]);
+settingsCheck(!is_wp_error($restoredPreference) && $read->execute([])['document']['allow_font_uploads'] === $nativePreferences['allow_font_uploads'], 'Native preference snapshot restores the original value');
+
+$nativeStringKey = 'mcp_fixture_string_preference';
+$seed = new WP_REST_Request('PUT', '/etch-api/settings/' . $nativeStringKey);
+$seed->set_header('Content-Type', 'application/json');
+$seed->set_body(wp_json_encode(['value' => 'initial']));
+settingsCheck(!rest_do_request($seed)->is_error(), 'Native Etch accepts an installed string preference');
+$stringBefore = $read->execute([]);
+$stringChange = $write->execute(['action' => 'update', 'expected_revision' => $stringBefore['revision'], 'acknowledge_global_effect' => true, 'fields' => [$nativeStringKey => 'updated']]);
+settingsCheck(!is_wp_error($stringChange) && $read->execute([])['document'][$nativeStringKey] === 'updated', 'Native string preferences use the same update path');
+$stringRestore = $write->execute(['action' => 'restore', 'expected_revision' => $stringChange['revision'], 'snapshot_id' => $stringChange['snapshot_id'], 'acknowledge_global_effect' => true]);
+settingsCheck(!is_wp_error($stringRestore) && $read->execute([])['document'][$nativeStringKey] === 'initial', 'String preferences preserve exact snapshot recovery');
+rest_do_request(new WP_REST_Request('DELETE', '/etch-api/settings/' . $nativeStringKey));

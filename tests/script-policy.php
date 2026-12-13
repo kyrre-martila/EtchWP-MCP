@@ -46,6 +46,10 @@ $canScript = false;
 rejected(static fn() => ScriptPolicy::normalize($native));
 rejected(static fn() => ScriptPolicy::requireForChange([], [$block]));
 rejected(static fn() => ScriptPolicy::requireForChange([$block], []));
+$raw = ['blockName' => 'etch/raw-html', 'attrs' => ['content' => '<script>window.fixture = true;</script>', 'unsafe' => 'true'], 'innerBlocks' => []];
+rejected(static fn() => ScriptPolicy::requireForChange([], [$raw]));
+rejected(static fn() => ScriptPolicy::requireForChange([$raw], [$raw, $raw]));
+check(ScriptPolicy::inventory([['blockName' => 'fixture/provider', 'attrs' => ['script' => 'provider field']]]) === []);
 ScriptPolicy::requireForChange([$block], [$block]);
 function get_post(int $id): ?object
 {

@@ -97,3 +97,45 @@ $purgedTemplate = libraryCall('templates', 'purge', ['id' => $recreated['id'], '
 libraryCheck(!is_wp_error($purgedTemplate) && !get_post($recreated['id']), 'Purge permanently removes legacy trashed template');
 
 echo "Completed licensed library phase\n";
+
+$partWrite = wp_get_ability('etchwp-mcp/manage-library');
+$partRead = wp_get_ability('etchwp-mcp/inspect-library');
+$partFields = ['name' => 'Parity Header', 'slug' => 'mcp-parity-header', 'area' => 'header', 'blocks' => parse_blocks('<!-- wp:heading --><h2>Native part</h2><!-- /wp:heading -->')];
+$partInput = ['kind' => 'template-parts', 'action' => 'create', 'acknowledge_global_effect' => true, 'fields' => $partFields];
+$partCreated = $partWrite->execute($partInput);
+if (is_wp_error($partCreated)) {
+    throw new RuntimeException($partCreated->get_error_message());
+}
+$partId = $partCreated['id'];
+$part = $partRead->execute(['kind' => 'template-parts', 'id' => $partId]);
+libraryCheck(!is_wp_error($part) && get_post_type($partId) === 'wp_template_part' && get_block_template(get_stylesheet() . '//mcp-parity-header', 'wp_template_part')->area === 'header', 'Native WordPress template-part route persists the area and post');
+$changedPart = $partWrite->execute(['kind' => 'template-parts', 'action' => 'update', 'id' => $partId, 'expected_revision' => $part['revision'], 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Updated header']]);
+libraryCheck(!is_wp_error($changedPart) && get_the_title($partId) === 'Updated header', 'Template-part update preserves the native identity');
+$partConsumer = wp_insert_post(wp_slash(['post_type' => 'page', 'post_title' => 'Template part consumer', 'post_content' => '<!-- wp:template-part {"slug":"mcp-parity-header"} /-->']));
+$deletePart = ['kind' => 'template-parts', 'action' => 'delete', 'id' => $partId, 'expected_revision' => $changedPart['revision'], 'acknowledge_global_effect' => true, 'acknowledge_permanent_deletion' => true];
+libraryCheck(is_wp_error($partWrite->execute($deletePart)), 'Saved template-part references prevent accidental removal');
+wp_delete_post($partConsumer, true);
+libraryCheck(!is_wp_error($partWrite->execute($deletePart)) && !get_post($partId), 'Unused template part is deleted through the native route');
+
+$publishedComponent = $partWrite->execute(['kind' => 'components', 'action' => 'create', 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Readable library component', 'key' => 'ReadableParityComponent', 'blocks' => []]]);
+$libraryAuthor = wp_insert_user(['user_login' => 'library-author-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password(), 'role' => 'author']);
+wp_set_current_user($libraryAuthor);
+$readableComponent = $partRead->execute(['kind' => 'components', 'id' => $publishedComponent['id']]);
+libraryCheck(!current_user_can('edit_post', $publishedComponent['id']) && current_user_can('read_post', $publishedComponent['id']) && !is_wp_error($readableComponent), 'Published component inspection follows WordPress read permission');
+$componentDenied = $partWrite->execute(['kind' => 'components', 'action' => 'update', 'id' => $publishedComponent['id'], 'expected_revision' => $readableComponent['revision'], 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Denied component mutation']]);
+libraryCheck(is_wp_error($componentDenied) && get_post($publishedComponent['id'])->post_title === 'Readable library component', 'The same author cannot modify another user’s published component');
+wp_set_current_user(1);
+
+$availableParts = $partRead->execute(['kind' => 'template-parts']);
+$themePartId = $availableParts['theme_parts'][0]['native_id'];
+$themeTarget = ['kind' => 'template-parts', 'native_id' => $themePartId];
+$themeBefore = $partRead->execute($themeTarget);
+libraryCheck(!is_wp_error($themeBefore) && $themeBefore['document']['source'] === 'theme', 'Library discovers the current theme’s file-backed parts through their native IDs');
+$themeSaved = $partWrite->execute($themeTarget + ['action' => 'update', 'expected_revision' => $themeBefore['revision'], 'acknowledge_global_effect' => true, 'fields' => ['blocks' => $partFields['blocks']]]);
+if (is_wp_error($themeSaved)) {
+    throw new RuntimeException($themeSaved->get_error_message() . ' ' . wp_json_encode($themeSaved->get_error_data()));
+}
+libraryCheck($themeSaved['id'] > 0 && parse_blocks(get_post($themeSaved['id'])->post_content) === $partFields['blocks'], 'WordPress creates a native override for the theme file');
+$themeRestored = $partWrite->execute($themeTarget + ['action' => 'restore', 'expected_revision' => $themeSaved['revision'], 'snapshot_id' => $themeSaved['snapshot_id'], 'acknowledge_global_effect' => true]);
+libraryCheck(!is_wp_error($themeRestored) && parse_blocks(get_post($themeSaved['id'])->post_content) === parse_blocks($themeBefore['document']['content']['raw']), 'Theme-part snapshots restore the original authored blocks');
+wp_delete_post($themeSaved['id'], true);

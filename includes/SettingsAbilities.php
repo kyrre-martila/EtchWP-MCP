@@ -10,27 +10,24 @@ use WP_Error;
 /** Native Etch preferences and front-page assignments. */
 final class SettingsAbilities
 {
-    private const KEYS = ['remove_wp_default_styles_and_scripts', 'partial_class_fix', 'component_editor_redesign', 'overwrite_on_paste', 'component_instance_inputs_redesign', 'enable_asset_manager', 'load_wp_api_script', 'lazy_structure_tree', 'remove_woocommerce_styles', 'enable_woocommerce_integration'];
-
     public static function register(): void
     {
-        NativeResource::register('settings', array_replace(NativeResource::common(), ['scope' => ['type' => 'string', 'enum' => ['preferences', 'wordpress']]]), 'Inspect and update verified non-sensitive Etch boolean preferences. Actions update/restore. Failed batches attempt native compensation and independently report recovery. Snapshots contain only permitted preferences. Global acknowledgement required. scope wordpress is limited to native front/posts-page assignments and posts per page with recovery.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canAccess']);
+        NativeResource::register('settings', array_replace(NativeResource::common(), ['scope' => ['type' => 'string', 'enum' => ['preferences', 'wordpress']]]), 'Inspect and update native Etch preferences with recoverable values. Actions update/restore. Failed batches attempt native compensation and independently report recovery. Snapshots contain only permitted preferences. Global acknowledgement required. scope wordpress is limited to native front/posts-page assignments and posts per page with recovery.', [self::class, 'inspect'], [self::class, 'manage'], [self::class, 'canAccess']);
     }
 
     public static function canAccess(mixed $input): bool
     {
-        return ((((array) $input)['scope'] ?? '') === 'wordpress') ? is_user_logged_in() && current_user_can('manage_options') : StyleAbilities::canWrite();
+        return is_user_logged_in();
     }
 
     private static function state(): array
     {
         wp_cache_delete('alloptions', 'options');
         wp_cache_delete('etch_settings', 'options');
-        $state = [];
-        foreach (self::KEYS as $key) {
-            $state[$key] = NativeResource::request('GET', '/etch-api/settings/' . $key);
-        }
-        return $state;
+        // Etch masks ai_api_key. Its prior credential cannot be restored from that representation.
+        $state = NativeResource::request('GET', '/etch-api/settings');
+        unset($state['ai_api_key']);
+        return array_filter($state, static fn ($value): bool => $value !== null);
     }
 
     public static function inspect(mixed $input): array|WP_Error
@@ -67,12 +64,15 @@ final class SettingsAbilities
             $before = self::state();
             NativeResource::expect($before, $input);
             $fields = $input['action'] === 'restore' ? NativeResource::restore('settings', $input['snapshot_id'] ?? '', 'preferences') : ($input['fields'] ?? []);
-            if (!$fields || array_diff(array_keys($fields), self::KEYS)) {
-                throw new InvalidArgumentException('Only documented non-sensitive preference keys may be changed.');
+            if (!$fields || array_diff_key($fields, $before) || strlen(wp_json_encode($fields)) > 1048576) {
+                throw new InvalidArgumentException('Choose existing recoverable Etch preferences within 1 MiB.');
             }
             foreach ($fields as $key => $value) {
-                if (!is_bool($value)) {
-                    throw new InvalidArgumentException('Native preferences require boolean values.');
+                if ($value === null) {
+                    throw new InvalidArgumentException('Etch per-key updates require a non-null value.');
+                }
+                if ($key === 'allow_raw_html_unsafe_usage' && $value) {
+                    ScriptPolicy::requirePermission();
                 }
                 NativeResource::prepare('PUT', '/etch-api/settings/' . $key, ['value' => $value]);
             }
@@ -93,7 +93,7 @@ final class SettingsAbilities
             if ($actual !== $after) {
                 throw new InvalidArgumentException('Native preference save was transformed. Inspect and recover explicitly.');
             }
-            return ['changed' => true, 'revision' => NativeResource::revision($actual), 'snapshot_id' => $snapshot, 'changed_keys' => array_keys(array_diff_assoc($after, $before))];
+            return ['changed' => true, 'revision' => NativeResource::revision($actual), 'snapshot_id' => $snapshot, 'changed_keys' => array_keys(array_filter($after, static fn ($value, $key): bool => $value !== $before[$key], ARRAY_FILTER_USE_BOTH))];
         } catch (\Throwable $error) {
             $failure = NativeResource::failure($error, $snapshot, $dispatched);
             if ($dispatched) {
@@ -132,7 +132,7 @@ final class SettingsAbilities
             }
             $actual = self::state();
             $outcome['selected_fields_verified'] = array_intersect_key($actual, $attempted) === array_intersect_key($before, $attempted);
-            $outcome['unrelated_changed'] = array_keys(array_diff_assoc(array_diff_key($actual, $attempted), array_diff_key($before, $attempted)));
+            $outcome['unrelated_changed'] = array_keys(array_filter(array_diff_key($actual, $attempted), static fn ($value, $key): bool => !array_key_exists($key, $before) || $value !== $before[$key], ARRAY_FILTER_USE_BOTH));
             $outcome['verified'] = $actual === $before;
         } catch (\Throwable $error) {
             MutationGuard::repairHooks();

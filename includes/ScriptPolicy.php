@@ -39,7 +39,7 @@ final class ScriptPolicy
     public static function validate(mixed $script): void
     {
         self::requirePermission();
-        if (!is_array($script) || array_keys($script) !== ['code'] || !is_string($script['code'])) {
+        if (!is_array($script) || !is_string($script['code'] ?? null)) {
             throw new InvalidArgumentException('Native script must contain a Base64 code string.');
         }
         $encoded = $script['code'];
@@ -48,10 +48,10 @@ final class ScriptPolicy
         }
         $code = base64_decode($encoded, true);
         if (
-            $code === false || base64_encode($code) !== $encoded || strlen($code) > self::MAX_BYTES
+            $code === false || strlen($code) > self::MAX_BYTES
             || preg_match('//u', $code) !== 1 || str_contains($code, "\0") || stripos($code, '</script') !== false
         ) {
-            throw new InvalidArgumentException('Native script requires canonical Base64 UTF-8 source.');
+            throw new InvalidArgumentException('Native script requires valid Base64 UTF-8 source.');
         }
     }
 
@@ -65,13 +65,25 @@ final class ScriptPolicy
         return $source !== false && preg_match('//u', $source) === 1 ? $source : null;
     }
 
+    public static function unsafeRawHtml(array $attrs): bool
+    {
+        $value = $attrs['unsafe'] ?? '';
+        return is_string($value) && (in_array($value, ['true', '1', 'yes', 'on'], true) || str_contains($value, '{'));
+    }
+
     /** Count script-bearing blocks, including nested native blocks. */
     public static function inventory(array $blocks): array
     {
         $scripts = [];
         foreach ($blocks as $block) {
-            if (array_key_exists('script', $block['attrs'] ?? [])) {
-                $key = hash('sha256', serialize([$block['blockName'], $block['attrs']['script']]));
+            $name = $block['blockName'] ?? '';
+            $attrs = $block['attrs'] ?? [];
+            if (str_starts_with($name, 'etch/') && array_key_exists('script', $attrs)) {
+                $key = hash('sha256', serialize([$name, $attrs['script']]));
+                $scripts[$key] = ($scripts[$key] ?? 0) + 1;
+            }
+            if ($name === 'etch/raw-html' && self::unsafeRawHtml($attrs)) {
+                $key = hash('sha256', serialize([$name, $attrs['unsafe'], $attrs['content'] ?? '']));
                 $scripts[$key] = ($scripts[$key] ?? 0) + 1;
             }
             foreach (self::inventory($block['innerBlocks'] ?? []) as $key => $count) {

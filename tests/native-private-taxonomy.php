@@ -108,3 +108,27 @@ privateTaxCheck($response->get_status() === 404, 'Administrative MCP support doe
 wp_set_current_user(1);
 wp_delete_term($child['id'], $taxonomy);
 wp_delete_term($parent['id'], $taxonomy);
+
+wp_set_current_user(1);
+$metaTerm = wp_insert_term('Native taxonomy metadata fixture', 'category');
+$termTarget = ['taxonomy' => 'category', 'id' => $metaTerm['term_id'], 'mode' => 'native-meta', 'keys' => ['mcp_term_annotation']];
+$termMeta = $read->execute($termTarget);
+$termSaved = $write->execute($termTarget + ['action' => 'native-meta', 'expected_revision' => $termMeta['revision'], 'values' => ['mcp_term_annotation' => 'Native value']]);
+privateTaxCheck(!is_wp_error($termSaved) && get_term_meta($metaTerm['term_id'], 'mcp_term_annotation', true) === 'Native value', 'Explicit unregistered term metadata uses the native term key capability');
+wp_delete_term($metaTerm['term_id'], 'category');
+
+$customTax = 'mcp_nonrest_term_caps';
+register_taxonomy($customTax, 'post', ['show_in_rest' => false, 'capabilities' => ['manage_terms' => 'mcp_manage_terms', 'edit_terms' => 'mcp_edit_terms']]);
+$customTermUser = wp_insert_user(['user_login' => 'term-manager-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password(), 'role' => 'subscriber']);
+$customTermManager = new WP_User($customTermUser);
+$customTermManager->add_cap('mcp_manage_terms');
+wp_set_current_user($customTermUser);
+$customTerm = ['taxonomy' => $customTax, 'action' => 'create', 'fields' => ['name' => 'Native custom-capability term']];
+privateTaxCheck(!is_wp_error($read->execute(['taxonomy' => $customTax])) && is_wp_error($write->execute($customTerm)), 'Native term screen capability permits listing but does not grant creation');
+$customTermManager->add_cap('mcp_edit_terms');
+wp_set_current_user(0);
+wp_set_current_user($customTermUser);
+$customCreated = $write->execute($customTerm);
+privateTaxCheck(!is_wp_error($customCreated) && get_term($customCreated['id'], $customTax)->name === $customTerm['fields']['name'], 'Non-REST term creation follows both native admin capabilities');
+wp_set_current_user(1);
+wp_delete_term($customCreated['id'], $customTax);
