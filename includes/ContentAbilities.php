@@ -40,12 +40,12 @@ final class ContentAbilities
         }
         if ($taxonomy) {
             if (($input['action'] ?? '') === 'create') {
-                return current_user_can($object->cap->manage_terms);
+                return $object->show_in_rest || current_user_can($object->cap->manage_terms) && current_user_can($object->cap->edit_terms);
             }
-            return isset($input['id']) ? current_user_can('edit_term', $input['id']) : current_user_can($object->cap->edit_terms);
+            return isset($input['id']) ? current_user_can('edit_term', $input['id']) : current_user_can($object->show_in_rest ? $object->cap->edit_terms : $object->cap->manage_terms);
         }
         if (($input['action'] ?? '') === 'create') {
-            return current_user_can($object->cap->create_posts);
+            return current_user_can($object->cap->create_posts) && ($object->show_in_rest || current_user_can($object->cap->edit_posts));
         }
         if (isset($input['id'])) {
             return get_post_type($input['id']) === $name && current_user_can('edit_post', $input['id']);
@@ -567,7 +567,7 @@ final class ContentAbilities
         $type = get_post_type_object($input['post_type']);
         $id = $before['document']['id'] ?? 0;
         $action = $input['action'];
-        if (!$type || ($id ? get_post_type($id) !== $type->name || !current_user_can('edit_post', $id) : !current_user_can($type->cap->create_posts))) {
+        if (!$type || ($id ? get_post_type($id) !== $type->name || !current_user_can('edit_post', $id) : !current_user_can($type->cap->create_posts) || !current_user_can($type->cap->edit_posts))) {
             throw new InvalidArgumentException('WordPress denied this post operation.');
         }
         if (($action === 'trash' || ($action === 'restore' && $before['document']['status'] === 'trash')) && !current_user_can('delete_post', $id)) {

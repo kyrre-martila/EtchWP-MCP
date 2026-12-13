@@ -50,7 +50,7 @@ final class NativeTerms
                 }
                 return $state + ['revision' => NativeResource::revision($state), 'persistence' => 'Native WordPress taxonomy APIs; no anonymous REST collection is enabled.'];
             }
-            if (!current_user_can($object->cap->edit_terms)) {
+            if (!current_user_can($object->cap->manage_terms)) {
                 throw new InvalidArgumentException('WordPress denied edit-context listing for this taxonomy.');
             }
             $args = ['taxonomy' => $object->name, 'hide_empty' => false, 'search' => $input['search'] ?? ''];
@@ -80,7 +80,7 @@ final class NativeTerms
             if (!in_array($action, ['create', 'update'], true)) {
                 throw new InvalidArgumentException('Non-REST terms support native create/update and snapshot recovery; irreversible deletion is not exposed.');
             }
-            if ($action === 'create' ? !current_user_can($object->cap->manage_terms) : !current_user_can('edit_term', $id)) {
+            if ($action === 'create' ? (!current_user_can($object->cap->manage_terms) || !current_user_can($object->cap->edit_terms)) : !current_user_can('edit_term', $id)) {
                 throw new InvalidArgumentException('Native term mutation permission denied.');
             }
             $before = $action === 'create' ? null : self::state($input);
