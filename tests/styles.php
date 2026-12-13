@@ -188,3 +188,8 @@ if ($originalSheets === false) {
 }
 wp_delete_post($page['id'], true);
 echo "Completed native style lifecycle phase\n";
+
+$customStyle = savedStyleBatch('styles', [['op' => 'create', 'id' => 'native-style-library', 'fields' => ['selector' => '.site-card', 'css' => 'color: green;', 'collection' => 'project-styles']]]);
+styleCheck($customStyle['changed'] && get_option('etch_styles')['native-style-library']['collection'] === 'project-styles', 'Native style collections and duplicate selector identities are preserved');
+$customStyle = savedStyleBatch('styles', [['op' => 'update', 'id' => 'native-style-library', 'fields' => ['css' => 'color: blue;']]]);
+styleCheck($customStyle['changed'] && get_option('etch_styles')['native-style-library']['css'] === 'color: blue;', 'A non-default native collection does not prevent CSS editing');

@@ -406,13 +406,6 @@ final class StyleAbilities
                 }
             }
         }
-        $selectors = [];
-        foreach ($after as $entry) {
-            $selector = ((array) $entry)['selector'] ?? null;
-            if (is_string($selector)) {
-                $selectors[$selector] = ($selectors[$selector] ?? 0) + 1;
-            }
-        }
         if ($kind === 'stylesheets' && (!$after || (array_filter($before, static fn($item): bool => (((array) $item)['type'] ?? '') === '@custom-media') && !array_filter($after, static fn($item): bool => (((array) $item)['type'] ?? '') === '@custom-media')))) {
             throw new InvalidArgumentException('Keep at least one stylesheet and an existing custom-media sheet; Etch would recreate defaults on its next initialization. Clear CSS instead.');
         }
@@ -432,9 +425,6 @@ final class StyleAbilities
                     throw new InvalidArgumentException('Styles require selector:string.');
                 }
                 $type = CssValidator::selector($entry['selector']);
-                if (($selectors[$entry['selector']] ?? 0) > 1) {
-                    throw new InvalidArgumentException('Selector already exists. Reuse its native id.');
-                }
                 // Newly authored type is derived, never supplied independently from selector.
                 if ((!isset($before[$id]) || (((array) $before[$id])['selector'] ?? null) !== $entry['selector']) && ($entry['type'] ?? null) !== $type) {
                     throw new InvalidArgumentException('Native style type must match its selector.');

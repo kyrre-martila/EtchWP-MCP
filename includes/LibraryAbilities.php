@@ -48,12 +48,12 @@ final class LibraryAbilities
         };
     }
 
-    private static function post(string $kind, int $id): \WP_Post
+    private static function post(string $kind, int $id, bool $edit = true): \WP_Post
     {
         clean_post_cache($id);
         $post = get_post($id);
         if (
-            !$post || $post->post_type !== self::postType($kind) || !current_user_can('edit_post', $id) || !current_user_can('read_post', $id) ||
+            !$post || $post->post_type !== self::postType($kind) || !current_user_can($edit ? 'edit_post' : 'read_post', $id) ||
             ($kind === 'components' && !get_post_meta($id, 'etch_component_html_key', true))
         ) {
             throw new InvalidArgumentException('Native library record is missing or unauthorized.');
@@ -97,8 +97,8 @@ final class LibraryAbilities
                 $items = [];
                 foreach ($query->posts as $post) {
                     try {
-                        self::post($kind, $post->ID);
-                        $items[] = ['id' => $post->ID, 'name' => $post->post_title, 'slug' => $post->post_name, 'status' => $post->post_status, 'revision' => self::revision($kind, $post->ID)];
+                        $record = self::post($kind, $post->ID, false);
+                        $items[] = ['id' => $record->ID, 'name' => $record->post_title, 'slug' => $record->post_name, 'status' => $record->post_status, 'revision' => hash('sha256', wp_json_encode(self::data($kind, $record)))];
                     } catch (InvalidArgumentException $error) {
                         continue;
                     }
@@ -106,9 +106,9 @@ final class LibraryAbilities
                 return ['items' => $items, 'page' => $page, 'has_more' => $query->max_num_pages > $page,
                     'selection' => 'Current-theme database templates follow WordPress slug hierarchy (single, single-{post_type}, archive, archive-{post_type}, page, index); no invented condition fields or theme import on read.'];
             }
-            $post = self::post($kind, $input['id']);
+            $post = self::post($kind, $input['id'], false);
             $data = self::data($kind, $post);
-            $revision = self::revision($kind, $post->ID);
+            $revision = hash('sha256', wp_json_encode($data));
             if (isset($input['expected_revision']) && !hash_equals($revision, $input['expected_revision'])) {
                 return self::conflict($revision);
             }

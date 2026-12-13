@@ -12,7 +12,7 @@ Library `kind:template-parts` uses WordPress’s template-part REST controller f
 
 For a post type without REST routes, content abilities use WordPress post queries, insert/update, trash and untrash. Edit-context reads and writes check the actual post capability. The metadata actions accept explicitly selected unregistered post or term keys where WordPress grants permission. Repeat the same `keys` selection when reading a revision, writing and restoring. The explicit `terms` action uses the assigned taxonomy’s native capability and verifies term IDs for either registration mode.
 
-Installed boolean preferences come from Etch’s settings response. The native controller handles GET and PUT permissions. Native settings may include masked credentials. Preference recovery uses exact values so masked credentials and other non-boolean settings are outside these actions.
+Installed preferences come from Etch’s settings response, and the native controller handles GET and PUT permissions. Etch masks `ai_api_key`, which is excluded because its original value cannot be recovered from that representation. Null values are excluded because Etch’s per-key PUT requires a non-null value, so MCP cannot use it to restore those preferences.
 
 ## Safeguards and remaining limits
 

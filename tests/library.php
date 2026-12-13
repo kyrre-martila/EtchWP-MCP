@@ -116,3 +116,12 @@ $deletePart = ['kind' => 'template-parts', 'action' => 'delete', 'id' => $partId
 libraryCheck(is_wp_error($partWrite->execute($deletePart)), 'Saved template-part references prevent accidental removal');
 wp_delete_post($partConsumer, true);
 libraryCheck(!is_wp_error($partWrite->execute($deletePart)) && !get_post($partId), 'Unused template part is deleted through the native route');
+
+$publishedComponent = $partWrite->execute(['kind' => 'components', 'action' => 'create', 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Readable library component', 'key' => 'ReadableParityComponent', 'blocks' => []]]);
+$libraryAuthor = wp_insert_user(['user_login' => 'library-author-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password(), 'role' => 'author']);
+wp_set_current_user($libraryAuthor);
+$readableComponent = $partRead->execute(['kind' => 'components', 'id' => $publishedComponent['id']]);
+libraryCheck(!current_user_can('edit_post', $publishedComponent['id']) && current_user_can('read_post', $publishedComponent['id']) && !is_wp_error($readableComponent), 'Published component inspection follows WordPress read permission');
+$componentDenied = $partWrite->execute(['kind' => 'components', 'action' => 'update', 'id' => $publishedComponent['id'], 'expected_revision' => $readableComponent['revision'], 'acknowledge_global_effect' => true, 'fields' => ['name' => 'Denied component mutation']]);
+libraryCheck(is_wp_error($componentDenied) && get_post($publishedComponent['id'])->post_title === 'Readable library component', 'The same author cannot modify another user’s published component');
+wp_set_current_user(1);
