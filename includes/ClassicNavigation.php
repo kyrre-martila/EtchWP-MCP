@@ -171,6 +171,9 @@ final class ClassicNavigation
             if (!$post || ($fields['object'] ?? '') !== $post->post_type || !current_user_can('read_post', $post->ID)) {
                 throw new InvalidArgumentException('Classic content links require a readable WordPress target.');
             }
+            if (($post->post_status !== 'publish' || $post->post_password !== '') && empty($fields['title'])) {
+                throw new InvalidArgumentException('Supply an explicit label when linking content whose title is not public.');
+            }
         } elseif ($type === 'taxonomy') {
             $term = get_term($fields['object_id'] ?? 0);
             if (!$term || is_wp_error($term) || $term->taxonomy !== ($fields['object'] ?? '') || !get_taxonomy($term->taxonomy)?->public) {

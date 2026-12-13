@@ -440,20 +440,23 @@ final class ContentAbilities
                 $content = $fields['content'] ?? $before['document']['content']['raw'] ?? '';
                 $contentBlocks = parse_blocks($content);
                 ScriptPolicy::requireForChange(parse_blocks($before['document']['content']['raw'] ?? ''), $contentBlocks);
-                $fields['status'] ??= $action === 'create' ? 'draft' : ($before['document']['status'] ?? 'draft');
-                $publishing = in_array($fields['status'], ['publish', 'private', 'future'], true)
-                    && $fields['status'] !== ($before['document']['status'] ?? 'draft');
+                if ($action === 'create') {
+                    $fields['status'] ??= 'draft';
+                }
+                $status = $fields['status'] ?? $before['document']['status'] ?? 'draft';
+                $publishing = in_array($status, ['publish', 'private', 'future'], true)
+                    && $status !== ($before['document']['status'] ?? 'draft');
                 if (($action === 'restore' || isset($input['snapshot_id']) || $publishing) && ScriptPolicy::effectiveInventory($contentBlocks)) {
                     ScriptPolicy::requirePermission();
                 }
-                if ($fields['status'] === 'future') {
+                if ($status === 'future' && (isset($fields['status']) || isset($fields['date']))) {
                     $date = rest_get_date_with_gmt($fields['date'] ?? $before['document']['date'] ?? '');
                     if (!$date || strtotime($date[1] . ' UTC') <= time()) {
                         throw new InvalidArgumentException('Scheduled content needs a valid future native date.');
                     }
                 }
-                if (!in_array($fields['status'], ['draft', 'pending', 'private', 'publish', 'future', 'trash'], true)) {
-                    throw new InvalidArgumentException('Unsupported post status.');
+                if (!is_string($status) || !get_post_status_object($status)) {
+                    throw new InvalidArgumentException('Choose a registered WordPress post status.');
                 }
             }
             $method = $action === 'trash' ? 'DELETE' : 'POST';
@@ -585,7 +588,7 @@ final class ContentAbilities
             }
         }
         $status = $data['post_status'] ?? 'draft';
-        if (in_array($status, ['publish', 'private', 'future'], true) && !current_user_can($type->cap->publish_posts)) {
+        if (in_array($status, ['publish', 'private', 'future'], true) && $status !== ($before['document']['status'] ?? 'draft') && !current_user_can($type->cap->publish_posts)) {
             throw new InvalidArgumentException('WordPress denied publication.');
         }
         if ($status === 'trash' && ($before['document']['status'] ?? '') !== 'trash') {

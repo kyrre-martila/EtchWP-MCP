@@ -80,7 +80,7 @@ final class NativeTerms
             if (!in_array($action, ['create', 'update'], true)) {
                 throw new InvalidArgumentException('Non-REST terms support native create/update and snapshot recovery; irreversible deletion is not exposed.');
             }
-            if (!current_user_can(...($action === 'create' ? [$object->cap->manage_terms] : ['edit_term', $id]))) {
+            if ($action === 'create' ? !current_user_can($object->cap->manage_terms) : !current_user_can('edit_term', $id)) {
                 throw new InvalidArgumentException('Native term mutation permission denied.');
             }
             $before = $action === 'create' ? null : self::state($input);

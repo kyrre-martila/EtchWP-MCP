@@ -170,7 +170,7 @@ uses tag `img`, `attributes.src` set to an image URL,
 http/https/mailto/tel or relative URLs. Existing style references can be assigned
 with `styles:["an-id-from-inspect-styles"]`; definitions are not modified.
 
-Native element tags follow the WordPress post HTML context, with restricted iframe support. Native attributes can be patched by name. The bridge checks values that can activate browser code or change the HTML structure. Use the installed block registry from `inspect-content` mode `block-types` for native block discovery.
+Native element tags use the WordPress post HTML context and the authenticated user’s unfiltered HTML capability. Document resources and executable elements use dedicated authoring paths. Native attributes can be patched by name. The bridge checks values that can activate browser code or change the HTML structure. Use the installed block registry from `inspect-content` mode `block-types` for native block discovery.
 Etch interprets dynamic expressions in text and attributes. Use WordPress shortcode syntax, including the escaped form `[[gallery]]` where WordPress treats it as literal text. The installed renderer and shortcode provider determine behavior. Shortcode execution follows native rendering, including a native REST response when it requests rendered content. HTML filtering and executable script checks still apply.
 
 New rich-text links and images are checked for safe markup and URLs. Untouched native content is preserved by targeted edits.
@@ -941,7 +941,7 @@ Native iframe elements require WordPress unfiltered_html and an absolute HTTPS s
 
 ## Native SVG icons
 
-Use `etch/svg` with a bounded `data:image/svg+xml;base64,` URI or a readable local SVG attachment ID. Etch sanitizes SVG elements and attributes before rendering. Keep wrapper values literal and leave out replacement metacharacters. Remote and dynamic SVG sources can cause server-side requests and are unavailable through this operation.
+Use `etch/svg` with a bounded `data:image/svg+xml;base64,` URI or a readable local SVG attachment ID. Etch sanitizes SVG elements and attributes before rendering. Inline data URIs require `unfiltered_html` because WordPress removes their scheme for filtered users. Keep wrapper values literal and leave out replacement metacharacters. Remote and dynamic SVG sources can cause server-side requests and are unavailable through this operation.
 
 
 ## Non-REST content and template parts

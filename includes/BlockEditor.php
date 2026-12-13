@@ -511,12 +511,7 @@ final class BlockEditor
             return;
         }
         $tag = array_key_exists('tag', $attrs) ? $attrs['tag'] : 'div';
-        if (!is_string($tag) || !preg_match('/^[a-z][a-z0-9-]*$/iD', $tag)) {
-            throw new InvalidArgumentException('Invalid HTML tag name.');
-        }
-        if (!isset(wp_kses_allowed_html('post')[strtolower($tag)]) && (strtolower($tag) !== 'iframe' || !current_user_can('unfiltered_html'))) {
-            throw new InvalidArgumentException('Tag is outside the WordPress post HTML context.');
-        }
+        $tag = self::validateTag($tag);
         if (array_key_exists('attributes', $attrs)) {
             $tag = self::attributeTag($name, $attrs, $tag);
             self::validateAttributes($attrs['attributes'], $tag);
@@ -531,6 +526,21 @@ final class BlockEditor
         }
     }
 
+    private static function validateTag(mixed $tag): string
+    {
+        if (!is_string($tag) || !preg_match('/^[a-z][a-z0-9-]*$/iD', trim($tag))) {
+            throw new InvalidArgumentException('Invalid HTML tag name.');
+        }
+        $tag = strtolower(trim($tag));
+        if (in_array($tag, ['script', 'style', 'base', 'meta', 'object', 'embed', 'link'], true)) {
+            throw new InvalidArgumentException('Document-level resources and executable elements require their dedicated authoring path.');
+        }
+        if (!isset(wp_kses_allowed_html('post')[$tag]) && !current_user_can('unfiltered_html')) {
+            throw new InvalidArgumentException('This element requires WordPress unfiltered_html.');
+        }
+        return $tag;
+    }
+
     private static function attributeTag(string $name, array $attrs, string $tag): string
     {
         if ($name !== 'etch/dynamic-element' || !isset($attrs['attributes']['tag'])) {
@@ -542,10 +552,7 @@ final class BlockEditor
             ScriptPolicy::requirePermission();
             return $tag;
         }
-        if (!is_string($override) || !isset(wp_kses_allowed_html('post')[strtolower(trim($override))])) {
-            throw new InvalidArgumentException('Dynamic element tag override must be a WordPress post HTML tag.');
-        }
-        return strtolower(trim($override));
+        return self::validateTag($override);
     }
 
     /** Author only bounded, static native SVG sources; never fetch arbitrary URLs. */
@@ -562,6 +569,9 @@ final class BlockEditor
         }
         $prefix = 'data:image/svg+xml;base64,';
         if (str_starts_with($src, $prefix)) {
+            if (!current_user_can('unfiltered_html')) {
+                throw new InvalidArgumentException('WordPress filters data URI block attributes for this user. Choose a readable SVG attachment.');
+            }
             $encoded = substr($src, strlen($prefix));
             $svg = base64_decode($encoded, true);
             if ($svg === false || strlen($svg) > 65536 || preg_match('/<!DOCTYPE|<!ENTITY|\x00/i', $svg) || !class_exists(\Etch\Svg::class) || !class_exists(\DOMDocument::class)) {

@@ -60,9 +60,10 @@ foreach (['restore', 'update'] as $action) {
     contentCapabilityCheck(get_post($id)->post_title === 'Snapshot fixture' && get_post($id)->post_content === $scriptContent && get_post_status($id) === 'draft', 'Denied CMS snapshot leaves record unchanged');
 }
 $user->remove_cap('edit_club_cap_records');
+$user->remove_cap('edit_others_club_cap_records');
 wp_set_current_user(0);
 wp_set_current_user($userId);
-contentCapabilityCheck(is_wp_error($read->execute(['post_type' => 'club_cap_record', 'id' => $id])), 'Revoked custom capability is enforced immediately');
+contentCapabilityCheck(!current_user_can('edit_post', $id) && is_wp_error($read->execute(['post_type' => 'club_cap_record', 'id' => $id])), 'Revoked native object capability is enforced immediately');
 wp_set_current_user(0);
 contentCapabilityCheck(is_wp_error($read->execute(['post_type' => 'club_cap_record', 'id' => $id])), 'Anonymous inspection remains denied');
 wp_set_current_user(1);
