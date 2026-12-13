@@ -12,7 +12,7 @@ use WP_REST_Request;
 final class StyleAbilities
 {
     private const RECOVERY = 'etchwp_mcp_style_recovery_';
-    private const ID = ['type' => 'string', 'pattern' => '^[a-zA-Z0-9_-]{1,128}$'];
+    private const ID = ['type' => 'string', 'minLength' => 1, 'maxLength' => 128];
     private const HASH = ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$'];
 
     public static function register(): void
@@ -365,8 +365,8 @@ final class StyleAbilities
 
     private static function identifier(string $id): void
     {
-        if (!preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $id)) {
-            throw new InvalidArgumentException('Use a native identifier of 1–128 letters, digits, hyphens or underscores. Existing identifiers are never renamed.');
+        if ($id === '' || strlen($id) > 128 || wp_check_invalid_utf8($id) !== $id || preg_match('/[\x00-\x1f\x7f]/', $id)) {
+            throw new InvalidArgumentException('Use a bounded UTF-8 native identifier without control characters.');
         }
     }
 

@@ -27,34 +27,6 @@ final class EtchGateway
         return $data['blocks'];
     }
 
-    public static function styleIds(int $page, int $perPage): array|WP_Error
-    {
-        if (!ReadAbilities::canRead()) {
-            return new WP_Error('etchwp_mcp_forbidden', 'An authenticated WordPress editor account is required.');
-        }
-
-        $data = self::get('/etch-api/styles');
-        if (is_wp_error($data)) {
-            return $data;
-        }
-
-        if ($data && array_is_list($data)) {
-            return self::invalidResponse();
-        }
-
-        $items = [];
-        $offset = ($page - 1) * $perPage;
-        $keys = array_keys($data);
-        foreach (array_slice($keys, $offset, $perPage) as $id) {
-            $id = (string) $id;
-            if (preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $id)) {
-                $items[] = $id;
-            }
-        }
-
-        return ['items' => $items, 'page' => $page, 'has_more' => count($keys) > $offset + $perPage];
-    }
-
     public static function canSave(int $id): ?WP_Error
     {
         $route = '/etch-api/post/' . $id . '/blocks';
