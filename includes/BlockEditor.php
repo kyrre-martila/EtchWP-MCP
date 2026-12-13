@@ -630,17 +630,17 @@ final class BlockEditor
             throw new InvalidArgumentException('Iframe authoring requires unfiltered_html.');
         }
         foreach ($attributes as $key => $value) {
-            if (strtolower($tag) === 'iframe' && strtolower((string) $key) === 'src' && (!is_string($value) || !str_starts_with($value, 'https://') || !wp_parse_url($value, PHP_URL_HOST))) {
-                throw new InvalidArgumentException('Iframe sources require an absolute HTTPS URL.');
-            }
             if ($value === null) {
                 continue;
             }
             if (
-                !is_string($key) || !preg_match('/\A[a-z_:][a-z0-9_.:-]*\z/i', $key) || preg_match('/\A(?:on|srcdoc\z|xmlns)/i', $key) ||
+                !is_string($key) || !preg_match('/\A[a-z_:@][a-z0-9_.:@-]*\z/i', $key) || preg_match('/\A(?:on|srcdoc\z|xmlns)/i', $key) ||
                 !is_scalar($value) || strlen((string) $value) > 8192 || preg_match('/[\x00-\x1f\x7f]/', (string) $value)
             ) {
                 throw new InvalidArgumentException('Unsupported HTML attribute, value or dynamic expression.');
+            }
+            if ((str_starts_with($key, '@') || str_starts_with(strtolower($key), 'x-') || str_starts_with($key, ':')) && !current_user_can('unfiltered_html')) {
+                throw new InvalidArgumentException('Executable framework attributes require WordPress unfiltered_html.');
             }
             if (strtolower($key) === 'style' && rtrim(safecss_filter_attr((string) $value), ';') !== rtrim(trim((string) $value), ';')) {
                 throw new InvalidArgumentException('Unsafe CSS declarations.');
