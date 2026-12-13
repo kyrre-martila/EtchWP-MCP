@@ -211,12 +211,7 @@ Example, using the revision from create/inspect:
 }
 ```
 
-Null values in an attributes patch remove keys. Other attrs remain untouched;
-`styles` replaces only the style reference list. Do not edit unknown blocks'
-attrs; move/duplicate/remove can preserve them as opaque subtrees. Duplication
-preserves existing HTML IDs and references verbatim; update copied HTML IDs when
-they need to be unique. New children
-can be inserted only into non-void Etch elements or the root. Affected hierarchy is checked after each operation, including ancestors,
+Null values in an HTML attributes patch remove keys. Other attributes retain their native values, and `styles` replaces the style reference list. Native provider attributes can be patched directly. Duplication preserves HTML IDs and references. Update copied HTML IDs when they need to be unique. Insertions preserve native child placeholders and wrapper markup. Affected hierarchy is checked after each operation, including ancestors,
 transparent links, rich-text markup and retained innerContent wrappers. Void
 children, invalid list/heading/paragraph content and nested links/buttons or
 interactive descendants are rejected before saving. Existing unrelated hierarchy
@@ -845,11 +840,7 @@ references first. Inspect field eligibility and limits before declaring public a
 
 ## Native main-query preview
 
-Use inspect-dynamic with mode main-preview, slug archive-POSTTYPE,
-taxonomy-TAXONOMY, home, index or search. Optional query_args supports bounded
-posts_per_page (maximum 20), paged, orderby, order and s. Native template-slug
-selection returns public ID/title/type/slug/permalink projections with totals.
-Etch applies any native visibility or pagination rules. Verify the actual frontend rendering separately.
+Use `inspect-dynamic` with `mode:main-preview` and a native template slug such as `archive-post`, `home`, or `search`. Etch handles `query_args` and determines the result set and pagination. Preview responses include Etch’s native data, totals and pages. Verify the actual frontend rendering separately.
 
 ## Additional native blocks
 
@@ -889,7 +880,7 @@ Historical post/CPT revisions remain available in the native WordPress editor. M
 
 ### Native WordPress presentation blocks
 
-Use `inspect-content` mode `block-types` to discover the installed core presentation schemas exposed by the patch editor and parent constraints. Core blocks require their complete native parsed HTML representation: attrs, innerBlocks, innerHTML, innerContent. Omit HTML-derived schema attributes marked source. Inspect an existing native block for its complete serialized representation. Edit one block with `replace-node`, target and complete block; optional as creates an ephemeral batch reference. Preserve native child placeholders and wrapper markup when replacing a container. Etch blocks continue using their existing empty-innerHTML schemas. Script safeguards and the verified core block authoring contract still apply; use native Etch dynamic blocks for verified expressions. Backend rendering is tested; editor round-trip acceptance is still pending.
+Use `inspect-content` mode `block-types` to discover installed block schemas, parents and ancestors. Supply the complete native parsed representation with `blockName`, `attrs`, `innerBlocks`, `innerHTML` and `innerContent`. Use `replace-node` with the target and full block when changing wrapper markup. Keep the native child placeholders. WordPress and the installed provider handle rendering. Literal HTML and executable content follow the safeguards documented above.
 
 ### Inspect responsive images
 
@@ -907,7 +898,7 @@ Etch resolves raw dynamic metadata in the active render context. WordPress REST 
 
 Taxonomies may deliberately use `args.showInRest: false`. After fresh registration, use the same content ability pair for authenticated native term discovery/create/update; no anonymous endpoint is enabled. Inspect IDs for revision tokens and restore snapshots with `action: "update"` on the original ID. Native per-term restrictions still apply. Treat post-dispatch verification failures as possibly persisted and inspect the reported ID before recovery.
 
-For REST-disabled taxonomy relationships, inspect the post/CPT (or page with `post_type: "page"`) revision, then dry-run `manage-content` with `action: "terms"`, `id`, `post_type`, `expected_revision` and `fields: {"terms": {"internal_taxonomy": [123, 124]}}`. Lists replace that taxonomy's assignments; an empty list removes them. Use only existing IDs from the selected taxonomy. Native object and `assign_terms` permissions apply. Restore a relationship snapshot with the same `action: "terms"`, current revision and `snapshot_id`. Inspect after partial failure; `verified_taxonomies` identifies independently verified writes. REST-enabled taxonomies retain normal native content `fields.terms` updates.
+For native taxonomy relationships, inspect the post/CPT (or page with `post_type: "page"`) revision, then dry-run `manage-content` with `action: "terms"`, `id`, `post_type`, `expected_revision` and `fields: {"terms": {"internal_taxonomy": [123, 124]}}`. Lists replace that taxonomy's assignments; an empty list removes them. Use only existing IDs from the selected taxonomy. Native object and `assign_terms` permissions apply. Restore a relationship snapshot with the same `action: "terms"`, current revision and `snapshot_id`. Inspect after partial failure; `verified_taxonomies` identifies independently verified writes. REST-enabled taxonomies also support `fields.terms` on normal REST-backed content updates.
 
 ## Native site identity and homepage configuration
 
