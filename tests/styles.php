@@ -100,8 +100,11 @@ remove_filter('rest_endpoints', $routeDeny);
 styleCheck(is_wp_error($routeDenied) && get_option('etch_styles')['site-card']['css'] === $css, 'Installed native Etch route permissions also apply to dry runs');
 $readonly = styleBatch('styles', [['op' => 'update', 'id' => 'system', 'fields' => ['css' => 'color:red;']]]);
 styleCheck(is_wp_error($readonly) && get_option('etch_styles')['system'] === $baseline['system'], 'Readonly system styles cannot be changed');
-$duplicateSelector = styleBatch('styles', [['op' => 'create', 'id' => 'collision', 'fields' => ['selector' => '.legacy', 'css' => 'display:block;']]]);
-styleCheck(is_wp_error($duplicateSelector), 'Duplicate native selectors are rejected');
+$customStyle = savedStyleBatch('styles', [['op' => 'create', 'id' => 'native-style-library', 'fields' => ['selector' => '.legacy', 'css' => 'color: green;', 'collection' => 'project-styles']]]);
+$nativeStyles = rest_do_request(new WP_REST_Request('GET', '/etch-api/styles'))->get_data();
+styleCheck($customStyle['changed'] && $nativeStyles['native-style-library']['selector'] === $nativeStyles['legacy']['selector'] && $nativeStyles['native-style-library']['collection'] === 'project-styles', 'The native style collection retains separate IDs with the same selector');
+$customStyle = savedStyleBatch('styles', [['op' => 'update', 'id' => 'native-style-library', 'fields' => ['css' => 'color: blue;']]]);
+styleCheck($customStyle['changed'] && get_option('etch_styles')['native-style-library']['css'] === 'color: blue;', 'A non-default native collection does not prevent CSS editing');
 $native = ['blockName' => 'etch/element', 'attrs' => ['tag' => 'div', 'attributes' => ['class' => 'site-card'], 'styles' => ['site-card']], 'innerHTML' => '', 'innerContent' => [], 'innerBlocks' => []];
 $page = styleGood('manage-page', ['action' => 'create', 'fields' => ['title' => 'Style reference fixture']]);
 $edit = styleGood('edit-page', ['id' => $page['id'], 'expected_revision' => $page['revision'], 'operations' => [['op' => 'insert', 'block' => $native]]]);
@@ -188,8 +191,3 @@ if ($originalSheets === false) {
 }
 wp_delete_post($page['id'], true);
 echo "Completed native style lifecycle phase\n";
-
-$customStyle = savedStyleBatch('styles', [['op' => 'create', 'id' => 'native-style-library', 'fields' => ['selector' => '.site-card', 'css' => 'color: green;', 'collection' => 'project-styles']]]);
-styleCheck($customStyle['changed'] && get_option('etch_styles')['native-style-library']['collection'] === 'project-styles', 'Native style collections and duplicate selector identities are preserved');
-$customStyle = savedStyleBatch('styles', [['op' => 'update', 'id' => 'native-style-library', 'fields' => ['css' => 'color: blue;']]]);
-styleCheck($customStyle['changed'] && get_option('etch_styles')['native-style-library']['css'] === 'color: blue;', 'A non-default native collection does not prevent CSS editing');

@@ -225,9 +225,7 @@ validated as HTML. New malformed rich-text boundaries are rejected without
 normalizing saved markup. Tag changes also recheck retained URL/media attributes
 when their meaning becomes active; unknown unchanged native attrs are preserved.
 
-Whole-page replace
-is intentionally destructive and only accepts the supported native authored
-subset. Prefer granular edits around existing complex blocks.
+Whole-page replacement replaces the entire document. Use granular edits when retaining existing blocks and markup.
 
 All 1–100 operations (at most 1 MiB JSON) validate before saving once through
 `POST /etch-api/post/{id}/blocks`. WordPress serialization may normalize comment
@@ -851,13 +849,11 @@ Use inspect-dynamic with mode main-preview, slug archive-POSTTYPE,
 taxonomy-TAXONOMY, home, index or search. Optional query_args supports bounded
 posts_per_page (maximum 20), paged, orderby, order and s. Native template-slug
 selection returns public ID/title/type/slug/permalink projections with totals.
-Private data and visibility overrides are refused. Preview results do not establish visual frontend acceptance.
+Etch applies any native visibility or pagination rules. Verify the actual frontend rendering separately.
 
 ## Additional native blocks
 
-etch/dynamic-element accepts the verified safe element tag/attributes/styles
-contract and native children. etch/raw-html accepts bounded KSES-safe content and
-native KSES in safe mode. Embedded block delimiters must be supplied as parsed blocks. Unsafe mode follows the native Etch setting and the script authoring permission. Use existing page/library/content operations
+Etch dynamic elements accept native children and attribute values. Safe raw HTML follows WordPress post KSES. Embedded block delimiters must be supplied as parsed blocks. Unsafe mode follows the native Etch setting and the script authoring permission. Use existing page/library/content operations
 and expected revisions. Inspect supported native block schemas before authoring.
 
 ## Native modifier chains
