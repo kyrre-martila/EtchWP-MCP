@@ -16,7 +16,7 @@ final class NativeBlocks
 
     public static function attributes(string $name, array $attrs): void
     {
-        if (array_key_exists('script', $attrs) && in_array($name, ['etch/component', 'etch/loop', 'etch/condition', 'etch/dynamic-image'], true)) {
+        if (array_key_exists('script', $attrs) && str_starts_with($name, 'etch/')) {
             ScriptPolicy::validate($attrs['script']);
             unset($attrs['script']);
         }
@@ -46,8 +46,16 @@ final class NativeBlocks
         }
         if ($name === 'etch/raw-html') {
             $html = $attrs['content'] ?? '';
-            if (array_diff(array_keys($attrs), ['content', 'unsafe']) || ($attrs['unsafe'] ?? '') !== '' || !is_string($html) || strlen($html) > 65536 || str_contains($html, '<!--') || (current_user_can('unfiltered_html') ? wp_kses($html, array_merge(wp_kses_allowed_html('post'), ['iframe' => ['src' => true, 'title' => true, 'width' => true, 'height' => true, 'loading' => true, 'allowfullscreen' => true, 'referrerpolicy' => true, 'class' => true, 'style' => true]]), ['https']) !== $html && wp_kses_post($html) !== $html : wp_kses_post($html) !== $html)) {
-                throw new InvalidArgumentException('Raw HTML requires bounded safe HTML without unsafe flags or embedded blocks.');
+            if (!is_string($html) || strlen($html) > 65536 || preg_match('/<!--\s*\/?wp:/i', $html)) {
+                throw new InvalidArgumentException('Raw HTML requires bounded markup. Supply embedded blocks as parsed block records.');
+            }
+            if (ScriptPolicy::unsafeRawHtml($attrs)) {
+                ScriptPolicy::requirePermission();
+                if (!\Etch\Services\SettingsService::get_instance()->get_setting('allow_raw_html_unsafe_usage')) {
+                    throw new InvalidArgumentException('Etch must enable its native unsafe raw HTML setting.');
+                }
+            } elseif (wp_kses_post($html) !== $html) {
+                throw new InvalidArgumentException('Safe raw HTML must pass WordPress post KSES.');
             }
             return;
         }

@@ -62,3 +62,18 @@ $svgBlock['attrs']['attributes']['title'] = '$1';
 $unsafeWrapper = wp_get_ability('etchwp-mcp/manage-content')->execute(['action' => 'create', 'fields' => ['title' => 'Unsafe SVG wrapper', 'blocks' => [$svgBlock]]]);
 settingsCheck(is_wp_error($unsafeWrapper), 'SVG wrapper values cannot escape the native replacement string');
 wp_set_current_user(1);
+
+$settingService = \Etch\Services\SettingsService::get_instance();
+$previousUnsafe = $settingService->get_setting('allow_raw_html_unsafe_usage');
+$settingService->set_setting('allow_raw_html_unsafe_usage', true);
+try {
+    $rawExecutable = $block('etch/raw-html', ['content' => '<script>window.syntheticRawFixture = true;</script>', 'unsafe' => 'true']);
+    $input = ['action' => 'create', 'fields' => ['title' => 'Native raw HTML fixture', 'blocks' => [$rawExecutable]]];
+    $rawSaved = wp_get_ability('etchwp-mcp/manage-content')->execute($input);
+    settingsCheck(!is_wp_error($rawSaved) && str_contains(do_blocks(get_post($rawSaved['id'])->post_content), 'window.syntheticRawFixture'), 'An authorized user can author raw executable HTML when the native site setting allows it');
+    wp_set_current_user($svgAuthor);
+    settingsCheck(is_wp_error(wp_get_ability('etchwp-mcp/manage-content')->execute($input)), 'Native unsafe raw HTML remains unavailable to a filtered author');
+} finally {
+    wp_set_current_user(1);
+    $settingService->set_setting('allow_raw_html_unsafe_usage', $previousUnsafe);
+}

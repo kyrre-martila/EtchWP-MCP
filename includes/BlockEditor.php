@@ -127,11 +127,11 @@ final class BlockEditor
                                 }
                             }
                         } else {
-                            if ($key === 'script' && $value === null) {
+                            if ($key === 'script' && str_starts_with($block['blockName'] ?? '', 'etch/') && $value === null) {
                                 ScriptPolicy::requirePermission();
                                 unset($attrs[$key]);
                             } else {
-                                $attrs[$key] = $key === 'script' ? ScriptPolicy::normalize($value) : $value;
+                                $attrs[$key] = $key === 'script' && str_starts_with($block['blockName'] ?? '', 'etch/') ? ScriptPolicy::normalize($value) : $value;
                             }
                         }
                     }
@@ -299,7 +299,7 @@ final class BlockEditor
 
     private static function normalizeScripts(array $block): array
     {
-        if (array_key_exists('script', $block['attrs'] ?? [])) {
+        if (str_starts_with($block['blockName'] ?? '', 'etch/') && array_key_exists('script', $block['attrs'] ?? [])) {
             $block['attrs']['script'] = ScriptPolicy::normalize($block['attrs']['script']);
         }
         $block['innerBlocks'] = array_map([self::class, 'normalizeScripts'], $block['innerBlocks'] ?? []);
@@ -505,7 +505,7 @@ final class BlockEditor
             NativeBlocks::attributes($name, $attrs);
             return;
         }
-        if (array_key_exists('script', $attrs)) {
+        if (str_starts_with($name, 'etch/') && array_key_exists('script', $attrs)) {
             ScriptPolicy::validate($attrs['script']);
         }
         if (!in_array($name, ['etch/element', 'etch/dynamic-element', 'etch/text'], true)) {

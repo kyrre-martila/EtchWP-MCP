@@ -68,7 +68,7 @@ The authenticated user must have `unfiltered_html` plus the normal native operat
 
 For supported native Etch blocks, supply `attrs.script` on insertion or `patch.script` on update as `{"source":"console.log('example');"}`. Native storage uses a Base64 UTF-8 `code` field. Source is limited to 65536 bytes; NUL bytes and closing script tag prefixes are rejected. Inspection exposes decoded source where supported. Use `patch.script:null` for explicit removal.
 
-Inspect, dry-run, save and verify the exact source. Script-bearing duplication, restoration, publishing and supported indirect references are subject to permission checks. Do not use raw HTML, event attributes or alternative APIs to bypass the policy. JavaScript runs with the site's browser origin privileges, not in a sandbox. Disabling authoring does not disable existing scripts. Review code and verify actual execution on staging before publication.
+Inspect, dry-run, save and verify the exact source. Script-bearing duplication, restoration, publishing and supported indirect references are subject to permission checks. The same permission applies to Etch’s unsafe raw HTML mode and inherited executable content. JavaScript runs with the site's browser origin privileges, not in a sandbox. Disabling authoring does not disable existing scripts. Review code and verify actual execution on staging before publication.
 
 ## Reading complete pages
 
@@ -857,8 +857,7 @@ Private data and visibility overrides are refused. Preview results do not establ
 
 etch/dynamic-element accepts the verified safe element tag/attributes/styles
 contract and native children. etch/raw-html accepts bounded KSES-safe content and
-an empty unsafe flag. Embedded block comments, scripts, event handlers
-and unsafe raw HTML are rejected. Use existing page/library/content operations
+native KSES in safe mode. Embedded block delimiters must be supplied as parsed blocks. Unsafe mode follows the native Etch setting and the script authoring permission. Use existing page/library/content operations
 and expected revisions. Inspect supported native block schemas before authoring.
 
 ## Native modifier chains
@@ -937,7 +936,7 @@ User profile recovery: manage-users action restore requires id, expected_revisio
 
 ### Iframes
 
-Native iframe elements require WordPress unfiltered_html and an absolute HTTPS src. Raw HTML supports KSES-safe iframe markup for users with unfiltered_html; scripts, event handlers and unsafe flags remain rejected.
+Native iframe elements require WordPress unfiltered_html and an absolute HTTPS src. Safe raw HTML follows WordPress post KSES. Etch’s unsafe raw HTML mode is available when enabled in Etch and the user has script authoring permission. Supply embedded WordPress blocks as parsed blocks so reference and script checks can inspect them.
 
 ## Native SVG icons
 
