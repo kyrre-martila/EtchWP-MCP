@@ -493,9 +493,9 @@ final class ContentAbilities
                 return ['dry_run' => true, 'changed' => false, 'revision' => $before === null ? null : NativeResource::revision($before)];
             }
             if ($before !== null) {
-                NativeResource::expect(self::state($input), $input);
+                self::expectUnchanged($before, $input);
                 $snapshot = NativeResource::snapshot('content', $route . '/' . $input['id'], $before);
-                NativeResource::expect(self::state($input), $input);
+                self::expectUnchanged($before, $input);
             }
             $dispatched = true;
             if ($direct) {
@@ -603,6 +603,31 @@ final class ContentAbilities
         return $data;
     }
 
+    // Temporary diagnostic: report only fixed top-level/document field names, never values.
+    private static function expectUnchanged(array $before, array $input): void
+    {
+        $after = self::state($input);
+        try {
+            NativeResource::expect($after, $input);
+        } catch (NativeRevisionConflict $error) {
+            $changed = [];
+            foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
+                if (($before[$key] ?? null) !== ($after[$key] ?? null)) {
+                    if ($key === 'document') {
+                        foreach (array_unique(array_merge(array_keys($before['document']), array_keys($after['document']))) as $field) {
+                            if (($before['document'][$field] ?? null) !== ($after['document'][$field] ?? null)) {
+                                $changed[] = 'document.' . sanitize_key($field);
+                            }
+                        }
+                    } else {
+                        $changed[] = sanitize_key($key);
+                    }
+                }
+            }
+            throw new InvalidArgumentException('Diagnostic revision conflict: ' . implode(', ', $changed));
+        }
+    }
+
     private static function assignTerms(array $input, string $route, array $before): array|WP_Error
     {
         $snapshot = null;
@@ -650,7 +675,7 @@ final class ContentAbilities
                 return ['dry_run' => true, 'changed' => false, 'terms' => $terms, 'revision' => NativeResource::revision($before)];
             }
             $snapshot = NativeResource::snapshot('content-terms', $route . '/' . $id, ['terms' => $previous]);
-            NativeResource::expect(self::state($input), $input);
+            self::expectUnchanged($before, $input);
             foreach ($terms as $name => $ids) {
                 $taxonomy = get_taxonomy($name);
                 $current = wp_get_object_terms($id, $name, ['fields' => 'ids', 'orderby' => 'term_id']);
@@ -708,7 +733,7 @@ final class ContentAbilities
                 return ['dry_run' => true, 'changed' => false, 'keys' => $keys, 'revision' => NativeResource::revision($before)];
             }
             $snapshot = NativeResource::snapshot('content', $route . '/' . $input['id'], $before);
-            NativeResource::expect(self::state($input), $input);
+            self::expectUnchanged($before, $input);
             foreach ($targets as $key => $target) {
                 wp_cache_delete($input['id'], 'post_meta');
                 if ($raw[$key] !== [get_post_meta($input['id'], $key, false), get_post_meta($input['id'], '_' . $key, false)]) {
