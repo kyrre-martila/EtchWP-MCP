@@ -624,7 +624,7 @@ final class ContentAbilities
                     }
                 }
             }
-            throw new InvalidArgumentException('Diagnostic revision conflict: ' . implode(', ', $changed));
+            throw new InvalidArgumentException('Diagnostic revision conflict: ' . esc_html(implode(', ', $changed)));
         }
     }
 
