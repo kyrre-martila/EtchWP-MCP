@@ -71,6 +71,33 @@ wp_delete_post($id, true);
 require_once ABSPATH . 'wp-admin/includes/user.php';
 wp_delete_user($userId);
 
+// Simulate request-dependent REST presentation classes without changing stored content.
+$revisionFixture = wp_insert_post(['post_type' => 'post', 'post_title' => 'Revision fixture', 'post_status' => 'draft']);
+$classCounter = 0;
+$classFilter = static function ($response, $post) use ($revisionFixture, &$classCounter) {
+    if ($post->ID === $revisionFixture) {
+        $data = $response->get_data();
+        $data['class_list'] = ['fixture-' . ++$classCounter];
+        $response->set_data($data);
+    }
+    return $response;
+};
+add_filter('rest_prepare_post', $classFilter, 10, 2);
+$revisionInput = ['post_type' => 'post', 'id' => $revisionFixture];
+$first = $read->execute($revisionInput);
+$second = $read->execute($revisionInput);
+contentCapabilityCheck(!is_wp_error($first) && !is_wp_error($second) && $first['document']['class_list'] !== $second['document']['class_list'] && $first['revision'] === $second['revision'], 'Generated REST classes do not invalidate content revisions');
+$category = wp_insert_term('Revision fixture ' . wp_generate_uuid4(), 'category');
+$assigned = $write->execute($revisionInput + ['action' => 'terms', 'expected_revision' => $first['revision'], 'fields' => ['terms' => ['category' => [(int) $category['term_id']]]]]);
+contentCapabilityCheck(!is_wp_error($assigned) && wp_get_post_categories($revisionFixture) === [(int) $category['term_id']], 'Native term assignment succeeds despite changing REST classes');
+$beforeEdit = $read->execute($revisionInput);
+wp_update_post(['ID' => $revisionFixture, 'post_title' => 'Concurrent edit']);
+$conflict = $write->execute($revisionInput + ['action' => 'terms', 'expected_revision' => $beforeEdit['revision'], 'fields' => ['terms' => ['category' => []]]]);
+contentCapabilityCheck(is_wp_error($conflict) && $conflict->get_error_code() === 'etchwp_mcp_revision_conflict' && wp_get_post_categories($revisionFixture) === [(int) $category['term_id']], 'Stored content changes still reject stale term assignments');
+remove_filter('rest_prepare_post', $classFilter, 10);
+wp_delete_post($revisionFixture, true);
+wp_delete_term($category['term_id'], 'category');
+
 $type = 'mcp_private_cpt';
 register_post_type($type, ['show_ui' => true, 'show_in_rest' => false, 'public' => false, 'map_meta_cap' => true, 'supports' => ['title', 'editor']]);
 $authorId = wp_insert_user(['user_login' => 'native-cpt-' . wp_generate_uuid4(), 'user_pass' => wp_generate_password(), 'role' => 'author']);

@@ -47,6 +47,8 @@ final class NativeResource
     private static function canonical(mixed $state): mixed
     {
         if (is_array($state) && isset($state['id'], $state['type'], $state['status'])) {
+            // REST class_list is derived presentation state, not stored post content.
+            unset($state['class_list']);
             foreach (['title', 'content', 'excerpt', 'caption', 'description'] as $field) {
                 if (is_array($state[$field] ?? null) && array_key_exists('raw', $state[$field])) {
                     unset($state[$field]['rendered']);
