@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 2.0.1
+Stable tag: 2.0.2
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,9 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 2.0.2 =
+* Ignore generated REST class lists in content revision fingerprints to prevent false conflicts during native updates and taxonomy assignment.
 
 = 2.0.1 =
 * Fix native Etch navigation validation for loops, conditions and SVG arrows while retaining unsafe attribute and hierarchy checks.
