@@ -429,6 +429,9 @@ final class BlockEditor
             foreach ($nodes as $node) {
                 $tag = in_array($node['blockName'], ['etch/element', 'etch/dynamic-element'], true) ? ($node['attrs']['tag'] ?? 'div') : null;
                 $html = (array) ($node['attrs']['attributes'] ?? []);
+                // Etch control blocks render their children without an HTML wrapper.
+                $transparent = in_array($node['blockName'], ['etch/loop', 'etch/condition'], true);
+                $insideSvg = in_array('svg', array_column($ancestors, 'tag'), true) && !in_array('foreignObject', array_column($ancestors, 'tag'), true) && !in_array('foreignobject', array_column($ancestors, 'tag'), true);
                 $id = (string) $node['_handle'];
                 $parent = $ancestors ? $ancestors[count($ancestors) - 1] : null;
                 $fail = static function (string $rule, ?array $other) use (&$violations, $id, $tag): void {
@@ -440,14 +443,14 @@ final class BlockEditor
                 if ($tag === 'li' && (!$parent || !in_array($parent['tag'], ['ul', 'ol', 'menu'], true))) {
                     $fail('list-item-parent', $parent);
                 }
-                if ($parent && in_array($parent['tag'], ['ul', 'ol'], true) && $tag !== 'li' && !CoreBlocks::supports($node['blockName'])) {
+                if ($parent && in_array($parent['tag'], ['ul', 'ol'], true) && $tag !== 'li' && !$transparent && !CoreBlocks::supports($node['blockName'])) {
                     $fail('list-child', $parent);
                 }
                 foreach ($ancestors as $ancestor) {
                     $isText = $node['blockName'] === 'etch/text';
                     if (
                         in_array($ancestor['tag'], ['p', 'span', 'strong', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'button'], true) &&
-                        !$isText && !CoreBlocks::supports($node['blockName']) && !in_array($tag, self::PHRASING_TAGS, true)
+                        !$isText && !$transparent && !$insideSvg && !CoreBlocks::supports($node['blockName']) && !in_array($tag, self::PHRASING_TAGS, true)
                     ) {
                         $fail('phrasing', $ancestor);
                     }
@@ -460,7 +463,7 @@ final class BlockEditor
                         $fail('interactive', $ancestor);
                     }
                 }
-                $context = CoreBlocks::supports($node['blockName']) ? $ancestors : [...$ancestors, ['id' => $id, 'tag' => $tag]];
+                $context = ($transparent || CoreBlocks::supports($node['blockName'])) ? $ancestors : [...$ancestors, ['id' => $id, 'tag' => $tag]];
                 $childIndex = 0;
                 foreach ($node['innerContent'] ?? [] as $slot => $chunk) {
                     if ($chunk === null) {
@@ -475,7 +478,7 @@ final class BlockEditor
                     if (count($context) > count($ancestors)) {
                         $violations[wp_json_encode(['html-unclosed', $id, $context])] = true;
                     }
-                } elseif (count($context) > count($ancestors) + (CoreBlocks::supports($node['blockName']) ? 0 : 1)) {
+                } elseif (count($context) > count($ancestors) + (($transparent || CoreBlocks::supports($node['blockName'])) ? 0 : 1)) {
                     $violations[wp_json_encode(['html-unclosed', $id, $context])] = true;
                 }
             }
@@ -634,7 +637,7 @@ final class BlockEditor
                 continue;
             }
             if (
-                !is_string($key) || !preg_match('/\A[a-z_:@][a-z0-9_.:@-]*\z/i', $key) || preg_match('/\A(?:on|srcdoc\z|xmlns)/i', $key) ||
+                !is_string($key) || !preg_match('/\A[a-z_:@][a-z0-9_.:@-]*\z/i', $key) || (preg_match('/\A(?:on|srcdoc\z|xmlns)/i', $key) && !(strtolower($tag) === 'svg' && $key === 'xmlns' && $value === 'http://www.w3.org/2000/svg')) ||
                 !is_scalar($value) || strlen((string) $value) > 8192 || preg_match('/[\x00-\x1f\x7f]/', (string) $value)
             ) {
                 throw new InvalidArgumentException('Unsupported HTML attribute, value or dynamic expression.');

@@ -77,3 +77,25 @@ try {
     wp_set_current_user(1);
     $settingService->set_setting('allow_raw_html_unsafe_usage', $previousUnsafe);
 }
+
+
+// Native navigation control blocks are transparent in the rendered HTML.
+$element = static fn ($tag, $attrs = [], $children = []) => $block('etch/element', ['tag' => $tag, 'attributes' => $attrs], $children);
+$arrow = $element('svg', ['xmlns' => 'http://www.w3.org/2000/svg', 'viewBox' => '0 0 24 24'], [$element('path', ['d' => 'M4 8 L12 16 L20 8'])]);
+$condition = static fn ($children) => $block('etch/condition', ['condition' => ['leftHand' => 'item.children', 'operator' => 'isTruthy', 'rightHand' => null], 'conditionString' => 'item.children'], $children);
+$navigation = $element('ul', [], [$block('etch/loop', ['target' => 'props.basicNav', 'itemId' => 'item'], [$condition([$element('li', [], [$element('button', ['type' => 'button'], [$arrow]), $element('ul', [], [$element('li', [], [$element('a', ['href' => '/teams/'], [$block('etch/text', ['content' => 'Teams'])])])])])])])]);
+$navPage = wp_get_ability('etchwp-mcp/manage-page')->execute(['action' => 'create', 'fields' => ['title' => 'Native navigation hierarchy']]);
+$navInput = ['id' => $navPage['id'], 'expected_revision' => $navPage['revision'], 'operations' => [['op' => 'replace', 'blocks' => [$navigation]]]];
+$navSaved = $edit->execute($navInput);
+settingsCheck(!is_wp_error($navSaved), 'Native navigation accepts loop, condition and SVG arrow hierarchy');
+$invalidNavigation = [
+    $element('ul', [], [$condition([$element('div')])]),
+    $element('button', [], [$condition([$element('a', ['href' => '/teams/'])])]),
+    $element('svg', ['xmlns' => 'https://example.com/invalid']),
+    $element('svg', ['xmlns' => 'http://www.w3.org/2000/svg', 'onload' => 'alert(1)']),
+];
+foreach ($invalidNavigation as $invalidNav) {
+    $navInput['expected_revision'] = $navSaved['revision'];
+    $navInput['operations'][0]['blocks'] = [$invalidNav];
+    settingsCheck(is_wp_error($edit->execute($navInput)), 'Invalid navigation hierarchy or SVG attribute remains rejected');
+}
