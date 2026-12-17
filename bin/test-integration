@@ -19,10 +19,17 @@ cleanup() {
 trap cleanup EXIT
 
 bin/build-zip
+adapter_version=${MCP_ADAPTER_VERSION:-0.7.4}
+case "$adapter_version" in
+    0.7.3) adapter_checksum=425fe58a58a4ab938d8135556c8baf272f11cd2622b49b3ddfed43cdebff942d ;;
+    0.7.4) adapter_checksum=b545c691a04644d8e938a24d6995881ec9a7bf256a2078502f7f258cd9ef147f ;;
+    *) echo "No pinned test checksum for MCP Adapter $adapter_version" >&2; exit 1 ;;
+esac
+printf 'Testing MCP Adapter %s\n' "$adapter_version"
 curl --fail --location --silent --show-error \
-    https://github.com/WordPress/mcp-adapter/releases/download/v0.7.3/mcp-adapter.zip \
+    "https://github.com/WordPress/mcp-adapter/releases/download/v$adapter_version/mcp-adapter.zip" \
     -o "$test_root/mcp-adapter.zip"
-(cd "$test_root" && sha256sum -c <<< "425fe58a58a4ab938d8135556c8baf272f11cd2622b49b3ddfed43cdebff942d  mcp-adapter.zip")
+(cd "$test_root" && sha256sum -c <<< "$adapter_checksum  mcp-adapter.zip")
 unzip -q "$test_root/mcp-adapter.zip" -d "$test_root"
 unzip -q dist/etchwp-mcp.zip -d "$test_root"
 
@@ -69,7 +76,7 @@ docker cp tests/style-review.php "$wp:/tmp/style-review.php"
 docker cp tests/styles.php "$wp:/tmp/styles.php"
 docker cp tests/pages.php "$wp:/tmp/pages.php"
 docker cp tests/integration.php "$wp:/tmp/"
-for phase in install missing inactive unsupported ready; do
+for phase in install missing inactive unsupported incompatible-adapter ready; do
     if ! output=$(docker exec "$wp" php /tmp/integration.php "$phase"); then
         printf '%s\n' "$output"
         exit 1

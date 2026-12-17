@@ -122,10 +122,54 @@ switch ($phase) {
         check(isset(rest_get_server()->get_routes()['/mcp/mcp-adapter-default-server']), 'Native MCP remains registered without supported Etch');
         $file = WP_PLUGIN_DIR . '/' . $fixture;
         file_put_contents($file, str_replace('Version: 2.0.0', 'Version: 1.9.2', file_get_contents($file)));
+
+        // Keep the official plugin path and active status but simulate an incompatible API.
+        $adapterFile = WP_PLUGIN_DIR . '/' . $adapter;
+        rename($adapterFile, WP_CONTENT_DIR . '/mcp-adapter-bootstrap-staged');
+        file_put_contents($adapterFile, <<<'PHP'
+<?php
+/**
+ * Plugin Name: MCP Adapter fixture
+ * Version: 0.8.0
+ */
+namespace WP\MCP\Core {
+    final class McpAdapter {}
+}
+namespace WP\MCP\Transport {
+    class HttpTransport {
+        public function check_permission(\WP_REST_Request $request): bool { return true; }
+    }
+}
+PHP);
+        break;
+
+    case 'incompatible-adapter':
+        try {
+            check(str_contains(implode(' ', Dependencies::mcpIssues()), 'HTTP transport API is incompatible'), 'Reject newer adapter with a missing transport method');
+            check(!wp_has_ability('etchwp-mcp/get-site-info'), 'Do not register abilities with incompatible transport');
+            $config = ['mcp_transports' => [\WP\MCP\Transport\HttpTransport::class]];
+            check(\EtchWpMcp\Plugin::transport($config) === $config, 'Do not load OAuth wrapper with incompatible transport');
+        } finally {
+            rename(WP_CONTENT_DIR . '/mcp-adapter-bootstrap-staged', WP_PLUGIN_DIR . '/' . $adapter);
+        }
         break;
 
     case 'ready':
         check(Dependencies::issues() === [], 'Detect supported dependencies');
+        $adapterFile = WP_PLUGIN_DIR . '/' . $adapter;
+        $original = file_get_contents($adapterFile);
+        try {
+            foreach (['0.7.1' => false, '0.7.2' => true, '0.7.4' => true, '0.8.0' => true] as $version => $compatible) {
+                $header = preg_replace('/^([ \t]*\* Version:[ \t]*)[^\r\n]+/m', '${1}' . $version, $original, 1, $count);
+                check($count === 1 && file_put_contents($adapterFile, $header) !== false, "Set adapter fixture header $version");
+                wp_clean_plugins_cache(false);
+                check(get_plugins()[$adapter]['Version'] === $version, "Read adapter fixture header $version");
+                check((Dependencies::mcpIssues() === []) === $compatible, "Check minimum and compatible newer adapter version $version");
+            }
+        } finally {
+            file_put_contents($adapterFile, $original);
+            wp_clean_plugins_cache(false);
+        }
         check(wp_has_ability_category('etchwp-mcp'), 'Register Etch category');
         foreach (ReadAbilities::names() as $name) {
             check(wp_has_ability($name), "Register $name");

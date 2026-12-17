@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 2.0.2
+Stable tag: 2.0.3
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,10 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 2.0.3 =
+* Accept MCP Adapter 0.7.4 and later versions with the required HTTP transport API instead of requiring an exact adapter version.
+* Retain the minimum adapter version and native authorization, and test both 0.7.3 and 0.7.4.
 
 = 2.0.2 =
 * Ignore generated REST class lists in content revision fingerprints to prevent false conflicts during native updates and taxonomy assignment.
