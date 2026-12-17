@@ -7,8 +7,7 @@ namespace EtchWpMcp;
 final class Dependencies
 {
     public const ETCH_VERSION = '1.9.2';
-    public const ADAPTER_VERSION = '0.7.3';
-    public const SUPPORTED_ADAPTER_VERSIONS = ['0.7.2', '0.7.3'];
+    public const MIN_ADAPTER_VERSION = '0.7.2';
 
     public static function mcpIssues(): array
     {
@@ -31,16 +30,50 @@ final class Dependencies
             $issues[] = __('Install the official MCP Adapter plugin.', 'etchwp-mcp');
         } elseif (!is_plugin_active($adapter)) {
             $issues[] = __('Activate the official MCP Adapter plugin.', 'etchwp-mcp');
-        } elseif (
-            !in_array($plugins[$adapter]['Version'], self::SUPPORTED_ADAPTER_VERSIONS, true) ||
-            !class_exists(\WP\MCP\Core\McpAdapter::class) ||
-            !class_exists(\WP\MCP\Transport\HttpTransport::class)
-        ) {
-            $issues[] = __('Etch WP MCP requires a working MCP Adapter 0.7.2 or 0.7.3 installation.', 'etchwp-mcp');
+        } elseif (version_compare($plugins[$adapter]['Version'], self::MIN_ADAPTER_VERSION, '<')) {
+            $issues[] = __('Etch WP MCP requires MCP Adapter 0.7.2 or later.', 'etchwp-mcp');
+        } elseif (!self::hasAdapterTransport()) {
+            $issues[] = __('The MCP Adapter HTTP transport API is incompatible with Etch WP MCP.', 'etchwp-mcp');
         }
 
         return $issues;
     }
+
+    /** Verify the parent contract before loading the OAuth transport subclass. */
+    private static function hasAdapterTransport(): bool
+    {
+        if (
+            !class_exists(\WP\MCP\Core\McpAdapter::class) ||
+            !class_exists(\WP\MCP\Transport\HttpTransport::class)
+        ) {
+            return false;
+        }
+
+        $transport = new \ReflectionClass(\WP\MCP\Transport\HttpTransport::class);
+        if (!$transport->isInstantiable() || $transport->isFinal()) {
+            return false;
+        }
+
+        foreach (['check_permission' => ['', 'bool'], 'handle_request' => [\WP_REST_Response::class]] as $name => $returns) {
+            if (!$transport->hasMethod($name)) {
+                return false;
+            }
+            $method = $transport->getMethod($name);
+            $parameters = $method->getParameters();
+            if (
+                !$method->isPublic() || $method->isFinal() || $method->isStatic() ||
+                $method->returnsReference() || count($parameters) !== 1 ||
+                (string) $parameters[0]->getType() !== \WP_REST_Request::class ||
+                $parameters[0]->isPassedByReference() || $parameters[0]->isOptional() ||
+                !in_array((string) $method->getReturnType(), $returns, true)
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static function issues(): array
     {
         $issues = self::mcpIssues();

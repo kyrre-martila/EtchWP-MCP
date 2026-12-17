@@ -49,7 +49,7 @@ final class OAuthTransport extends HttpTransport
                 return self::challenge('');
             }
             // The adapter's configured transport capability, not an Etch-specific permission gate.
-            if (!parent::check_permission($request)) {
+            if (parent::check_permission($request) !== true) {
                 return OAuth::response(['error' => 'access_denied'], 403);
             }
             $session = $request->get_header('mcp-session-id') ?? '';
