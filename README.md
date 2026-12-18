@@ -35,7 +35,7 @@ The integration uses native WordPress, Etch and Automatic.css functionality rath
 | WordPress | 6.9 or later |
 | PHP | 8.1 or later |
 | WordPress MCP Adapter | 0.7.2 or later (HTTP transport API must be compatible) |
-| Etch | 1.9.2 tested |
+| Etch | 1.9.2 minimum; 1.x releases accepted |
 | Automatic.css | 4.0.3 tested, optional |
 | HTTPS | Required for remote OAuth connections |
 
@@ -130,7 +130,7 @@ See the authoring guide for input format and lifecycle restrictions.
 
 Etch WP MCP is an independent integration built around the native APIs of WordPress, Etch and Automatic.css.
 
-Compatibility with future versions of these products is not guaranteed. MCP Adapter releases are not blocked solely for being newer than a tested release: the minimum version and the HTTP transport methods required by the OAuth wrapper are checked at runtime. The integration suite covers adapter 0.7.3 and 0.7.4; API checks alone do not prove behavioral compatibility.
+Compatibility with future versions of these products is not guaranteed. Etch 1.x updates from 1.9.2 onward are accepted, with native route, response and permission checks retained; major releases require review. MCP Adapter releases are not blocked solely for being newer than a tested release: the minimum version and the HTTP transport methods required by the OAuth wrapper are checked at runtime. The integration suite covers adapter 0.7.3 and 0.7.4; API checks alone do not prove behavioral compatibility.
 
 - Revision checks reduce the risk of conflicting edits but do not provide transactional locking against simultaneous manual editor changes.
 - Not every feature available in the visual Etch editor is exposed through MCP.

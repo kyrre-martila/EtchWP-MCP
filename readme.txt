@@ -2,7 +2,7 @@
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 2.0.3
+Stable tag: 2.0.4
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -15,6 +15,10 @@ Independent integration providing OAuth 2.1 and native Etch and optional Automat
 See README.md for installation, permissions, compatibility, limitations and recovery guidance. This plugin is not affiliated with or endorsed by the third-party products it integrates with.
 
 == Changelog ==
+
+= 2.0.4 =
+* Accept Etch 1.9.3 and later 1.x releases while retaining native route, response and authorization checks.
+* Keep the minimum Etch version at 1.9.2 and require review for major releases.
 
 = 2.0.3 =
 * Accept MCP Adapter 0.7.4 and later versions with the required HTTP transport API instead of requiring an exact adapter version.

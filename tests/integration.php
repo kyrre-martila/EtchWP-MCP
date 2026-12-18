@@ -156,6 +156,19 @@ PHP);
 
     case 'ready':
         check(Dependencies::issues() === [], 'Detect supported dependencies');
+        $etchFile = WP_PLUGIN_DIR . '/' . $fixture;
+        $originalEtch = file_get_contents($etchFile);
+        try {
+            foreach (['1.9.1' => false, '1.9.2' => true, '1.9.3' => true, '2.0.0' => false] as $version => $compatible) {
+                $header = str_replace('Version: 1.9.2', 'Version: ' . $version, $originalEtch);
+                check(file_put_contents($etchFile, $header) !== false, "Set Etch fixture header $version");
+                wp_clean_plugins_cache(false);
+                check((Dependencies::issues() === []) === $compatible, "Check Etch version $version");
+            }
+        } finally {
+            file_put_contents($etchFile, $originalEtch);
+            wp_clean_plugins_cache(false);
+        }
         $adapterFile = WP_PLUGIN_DIR . '/' . $adapter;
         $original = file_get_contents($adapterFile);
         try {
