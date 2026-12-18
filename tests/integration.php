@@ -164,6 +164,10 @@ PHP);
                 check(file_put_contents($etchFile, $header) !== false, "Set Etch fixture header $version");
                 wp_clean_plugins_cache(false);
                 check((Dependencies::issues() === []) === $compatible, "Check Etch version $version");
+                check(Dependencies::etchVersion() === $version, "Report installed Etch version $version");
+                if ($compatible) {
+                    check(ability('get-site-info')->execute()['etch_version'] === $version, "Report actual Etch version through MCP $version");
+                }
             }
         } finally {
             file_put_contents($etchFile, $originalEtch);

@@ -58,7 +58,7 @@ final class ReadAbilities
         return [
             'get-site-info' => [
                 'label' => 'Get site information',
-                'description' => 'Read the site title, public home URL, timezone and supported Etch version.',
+                'description' => 'Read the site title, public home URL, timezone and installed Etch version.',
                 'output_schema' => self::object([
                     'title' => self::STRING,
                     'home_url' => self::STRING,
@@ -106,7 +106,7 @@ final class ReadAbilities
             'title' => wp_html_excerpt(get_bloginfo('name'), 200),
             'home_url' => home_url('/'),
             'timezone' => wp_timezone_string(),
-            'etch_version' => Dependencies::ETCH_VERSION,
+            'etch_version' => Dependencies::etchVersion(),
         ];
     }
 

@@ -74,18 +74,34 @@ final class Dependencies
         return true;
     }
 
-    public static function issues(): array
+    private static function etchPlugins(): array
     {
-        $issues = self::mcpIssues();
         require_once ABSPATH . 'wp-admin/includes/plugin.php';
         $plugins = get_plugins();
-        $etch = array_filter(
+        return array_filter(
             $plugins,
             static fn(array $data, string $file): bool =>
                 basename($file) === 'etch.php' && in_array($data['Name'], ['Etch', 'Etch WP'], true),
             ARRAY_FILTER_USE_BOTH
         );
-        $activeEtch = array_filter($etch, static fn(string $file): bool => is_plugin_active($file), ARRAY_FILTER_USE_KEY);
+    }
+
+    private static function activeEtchPlugins(array $etch): array
+    {
+        return array_filter($etch, static fn(string $file): bool => is_plugin_active($file), ARRAY_FILTER_USE_KEY);
+    }
+
+    public static function etchVersion(): string
+    {
+        $active = self::activeEtchPlugins(self::etchPlugins());
+        return count($active) === 1 ? reset($active)['Version'] : '';
+    }
+
+    public static function issues(): array
+    {
+        $issues = self::mcpIssues();
+        $etch = self::etchPlugins();
+        $activeEtch = self::activeEtchPlugins($etch);
 
         if (!$etch) {
             $issues[] = __('Install Etch WP 1.9.2.', 'etchwp-mcp');
