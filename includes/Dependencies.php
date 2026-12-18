@@ -91,8 +91,8 @@ final class Dependencies
             $issues[] = __('Install Etch WP 1.9.2.', 'etchwp-mcp');
         } elseif (!$activeEtch) {
             $issues[] = __('Activate Etch WP 1.9.2.', 'etchwp-mcp');
-        } elseif (count($activeEtch) !== 1 || reset($activeEtch)['Version'] !== self::ETCH_VERSION) {
-            $issues[] = __('Activate exactly one supported Etch installation (version 1.9.2).', 'etchwp-mcp');
+        } elseif (count($activeEtch) !== 1 || version_compare(reset($activeEtch)['Version'], self::ETCH_VERSION, '<') || version_compare(reset($activeEtch)['Version'], '2.0.0', '>=')) {
+            $issues[] = __('Activate exactly one supported Etch installation (version 1.9.2 or later in the 1.x series).', 'etchwp-mcp');
         }
 
         return $issues;
